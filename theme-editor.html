@@ -56,6 +56,7 @@ body {
 .tb-logo  { font-size: 13px; font-weight: 700; color: #e0e0f0; letter-spacing: 1px; }
 .tb-slash { color: var(--bd2); }
 .tb-sub   { font-size: 10px; color: var(--text2); letter-spacing: .4px; }
+.tb-sub { border: 0; padding: 0; margin: 0; font: inherit; }
 .ws-chip {
   margin-left: auto;
   display: flex; align-items: center; gap: 5px;
@@ -493,6 +494,318 @@ body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; 
   .mini-frame { overflow-x: auto; }
   .sidebar { max-height: 420px; }
 }
+
+/* ── split-keyboard workspace ── */
+.topbar {
+  height: 52px;
+  padding-inline: 22px;
+}
+.layout {
+  min-height: 0;
+}
+.sidebar {
+  width: 224px;
+}
+.editor-area {
+  min-width: 0;
+}
+.ed-hdr {
+  height: 64px;
+  padding-inline: 30px;
+}
+.ed-body {
+  display: grid;
+  grid-template-columns: minmax(330px, 360px) minmax(0, 1fr);
+  min-height: 0;
+}
+.ctrl-col {
+  width: auto;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: 22px 18px;
+  padding: 24px 24px 20px;
+}
+.cs {
+  min-width: 0;
+  margin: 0;
+}
+.cs:first-child {
+  grid-column: 1 / -1;
+}
+.cs:nth-child(2) {
+  grid-column: 1 / -1;
+}
+.cs:nth-child(3),
+.cs:nth-child(4) {
+  grid-column: 1 / -1;
+}
+.cs:nth-child(3) .cr,
+.cs:nth-child(4) .cr {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 42px;
+  gap: 8px;
+}
+.cs:nth-child(3) .cr label,
+.cs:nth-child(4) .cr label {
+  width: auto;
+}
+.cs-title {
+  margin-bottom: 10px;
+}
+.cs:first-child .cr {
+  display: grid;
+  grid-template-columns: 74px 34px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.cs:first-child .cr label {
+  width: auto;
+}
+.cs:first-child .cr .hx {
+  min-width: 0;
+}
+.layer-grid {
+  grid-template-columns: 1fr;
+  gap: 7px;
+}
+.lc {
+  padding: 7px 8px;
+}
+.lc label {
+  width: 82px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lc .hx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cr {
+  margin-bottom: 8px;
+}
+.prev-col {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: 18px;
+  padding: 24px 30px 24px;
+}
+.prev-col > div:first-child {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pv-title {
+  margin-bottom: 10px;
+}
+.mini-frame {
+  flex: 1;
+  min-height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 22px 18px;
+}
+.mini-frame #mini-kbd {
+  width: min(100%, 700px);
+}
+.pv-error,
+.pv-combos {
+  max-width: none;
+  margin-top: 10px;
+}
+.pv-combos:empty,
+.pv-error:empty {
+  margin-top: 0;
+}
+.chips {
+  padding-top: 2px;
+}
+.samples {
+  padding-top: 16px;
+  border-top: 1px solid var(--bd);
+}
+.sk::after {
+  display: none;
+}
+.btn,
+.btn-new,
+.cr input,
+.cr select,
+.lc input {
+  transition: transform 140ms cubic-bezier(.23,1,.32,1), background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+.btn:active,
+.btn-new:active,
+.theme-item:active {
+  transform: scale(.98);
+}
+@media (max-width: 1120px) and (min-width: 901px) {
+  .sidebar { width: 204px; }
+  .ed-body { grid-template-columns: minmax(300px, 330px) minmax(0, 1fr); }
+  .ctrl-col { padding-inline: 18px; gap: 18px 12px; }
+  .prev-col { padding-inline: 22px; }
+}
+@media (max-width: 900px) {
+  .topbar { height: 52px; }
+  .sidebar {
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+  }
+  .ed-hdr {
+    height: auto;
+    min-height: 64px;
+    padding-block: 12px;
+  }
+  .ed-body {
+    display: flex;
+  }
+  .ctrl-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    overflow: visible;
+    gap: 24px 18px;
+  }
+  .cs:first-child {
+    grid-column: 1 / -1;
+  }
+  .prev-col {
+    display: flex;
+    overflow: visible;
+  }
+  .prev-col > div:first-child {
+    min-height: auto;
+  }
+  .mini-frame {
+    min-height: 260px;
+    flex: none;
+  }
+}
+@media (max-width: 560px) {
+  .topbar {
+    padding-inline: 16px;
+  }
+  .tb-sub {
+    font-size: 12px;
+  }
+  .ws-chip {
+    padding-inline: 8px;
+  }
+  .ed-hdr {
+    flex-wrap: wrap;
+    padding-inline: 16px;
+  }
+  .theme-name-input {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .dirty-dot {
+    display: none;
+  }
+  .ed-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+  .ed-actions .toast {
+    margin-left: auto;
+  }
+  .ctrl-col {
+    grid-template-columns: 1fr;
+    padding: 20px 16px;
+  }
+  .cs:first-child {
+    grid-column: auto;
+  }
+  .layer-grid {
+    grid-template-columns: 1fr;
+  }
+  .prev-col {
+    padding: 20px 16px 28px;
+  }
+  .mini-frame {
+    min-height: 220px;
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+  .mini-frame #mini-kbd {
+    min-width: 620px;
+  }
+  .samples {
+    flex-direction: column;
+  }
+}
+@media (max-width: 560px) {
+  .sidebar {
+    display: block;
+    overflow: hidden;
+    border-bottom: 1px solid var(--bd);
+  }
+  .sb-section:first-child {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--bd);
+  }
+  .sb-section:first-child .sb-head {
+    padding: 0 !important;
+    flex: 0 0 auto;
+  }
+  .sb-section:first-child .sb-head:nth-of-type(2) {
+    margin-left: 8px;
+  }
+  #list-color,
+  #list-animated {
+    display: flex;
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+  .sb-section:first-child .theme-item {
+    min-height: 34px;
+    padding: 7px 9px;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+    gap: 6px;
+  }
+  .sb-section:first-child .theme-item.active {
+    border-left: 0;
+    border-bottom-color: var(--accent);
+    padding-left: 9px;
+  }
+  .sb-section:first-child .ti-name {
+    font-size: 12px;
+  }
+  .sb-section:last-child {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 16px;
+  }
+  .sb-section:last-child .sb-head {
+    padding: 0;
+    flex: 0 0 auto;
+  }
+  .sb-section:last-child #list-custom {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+  }
+  .sb-section:last-child .sb-empty {
+    padding: 0;
+    white-space: nowrap;
+  }
+}
 </style>
 </head>
 <body>
@@ -501,7 +814,7 @@ body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; 
 <div class="topbar">
   <span class="tb-logo">ZMK</span>
   <span class="tb-slash">/</span>
-  <span class="tb-sub">Theme Editor</span>
+  <h1 class="tb-sub">Theme Editor</h1>
   <div class="ws-chip">
     <div class="ws-dot" id="ws-dot"></div>
     <span id="ws-label">disconnected</span>

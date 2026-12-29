@@ -148,7 +148,8 @@ class KeyboardView {
     el.textContent = text;
     const longest = Math.max(1, ...text.split(' ').map(word => word.length));
     const lines = text.split(' ').length;
-    el.style.fontSize = `${this.unit * Math.min(size, 1.35 / longest, 0.75 / lines)}px`;
+    const fitted = this.unit * Math.min(size, 1.35 / longest, 0.75 / lines);
+    el.style.fontSize = `${Math.max(11, fitted)}px`;
   }
 
   _light() {
