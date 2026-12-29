@@ -19,17 +19,21 @@ fi
 echo "[2/4] Installing Python dependencies..."
 "$REPO/venv/bin/pip" install -q -r "$REPO/requirements.txt"
 
-# ── 2. systemd user services ─────────────────────────────
-echo "[3/4] Installing systemd user services..."
+[ -e "$REPO/config.toml" ] || cp "$REPO/config.example.toml" "$REPO/config.toml"
+
+# ── 2. systemd user service ──────────────────────────────
+echo "[3/4] Installing the systemd user service..."
 SYSTEMD_DIR="$HOME/.config/systemd/user"
 mkdir -p "$SYSTEMD_DIR"
+sed "s|INSTALL_DIR|$REPO|g" "$REPO/systemd/zmk-bridge.service" > "$SYSTEMD_DIR/zmk-bridge.service"
 
-for svc in zmk-bridge.service zmk-bridge-any.service; do
-  sed "s|INSTALL_DIR|$REPO|g" "$REPO/systemd/$svc" > "$SYSTEMD_DIR/$svc"
-done
+# Earlier versions had a second service; config.toml selects the keyboard now
+if [ -e "$SYSTEMD_DIR/zmk-bridge-any.service" ]; then
+  systemctl --user disable --now zmk-bridge-any.service
+  rm "$SYSTEMD_DIR/zmk-bridge-any.service"
+fi
 
 systemctl --user daemon-reload
-systemctl --user enable zmk-bridge.service
 
 # ── 3. input group ────────────────────────────────────────
 echo "[4/4] Checking input group..."
@@ -43,8 +47,9 @@ fi
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  Done! Start the bridge:"
+echo "  Done! Set your keymap in config.toml, then start the bridge:"
 echo "    systemctl --user start zmk-bridge.service"
+echo "  launch-obs.sh and obs-script.py start it together with OBS."
 echo ""
 echo "  Then add obs-widget.html as a Browser Source in OBS."
 echo "  Open theme-editor.html in a browser to customize."
