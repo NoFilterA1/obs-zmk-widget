@@ -1,0 +1,15 @@
+/ {
+    behaviors {
+        gmode: gmode {
+            compatible = "zmk,behavior-game-toggle";
+            #binding-cells = <0>;
+            display-name = "Game Mode";
+        };
+
+        ssh: ssh {
+            compatible = "zmk,behavior-game-shift";
+            #binding-cells = <0>;
+            display-name = "Shift (sticky / game)";
+        };
+    };
+};
