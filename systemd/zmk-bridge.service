@@ -2,8 +2,7 @@
 Description=ZMK keyboard widget bridge for OBS
 
 [Service]
-WorkingDirectory=INSTALL_DIR
-ExecStart=INSTALL_DIR/venv/bin/python -u key-bridge.py
+ExecStart="INSTALL_DIR/venv/bin/python" "INSTALL_DIR/key-bridge.py"
 Restart=always
 RestartSec=3
 

@@ -1,3 +1,3 @@
-evdev>=1.6.0
-websockets>=14.0
+evdev>=1.6,<3
+websockets>=14,<18
 pcpp>=1.30,<2
