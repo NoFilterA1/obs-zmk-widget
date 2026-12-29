@@ -2,8 +2,9 @@
 // Everything about the keyboard comes from the bridge; this file knows no keys or layers.
 'use strict';
 
-// pages opened from disk have no host
-const BRIDGE_URL = `ws://${location.host || '127.0.0.1:8765'}`;
+// A page the bridge serves connects back to it. A page opened from disk has no host, in OBS it is "absolute".
+const SERVED = ['127.0.0.1', 'localhost'].includes(location.hostname);
+const BRIDGE_URL = `ws://${SERVED ? location.host : '127.0.0.1:8765'}`;
 const KEYMAP_CACHE = 'zmk-widget-keymap';
 const ANIMATION_SECONDS = { 'glow-pulse': 1.5, rainbow: 3, breathe: 2 };
 
