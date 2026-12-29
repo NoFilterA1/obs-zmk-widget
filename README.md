@@ -1,8 +1,8 @@
 # ZMK Keyboard Widget for OBS
 
-Real-time key-press visualizer for OBS Studio. Shows a live Corne split-keyboard diagram with layer indicators, mouse tracking, and a full theme editor — designed for ZMK keyboards over BLE or USB.
+Real-time key-press visualizer for OBS Studio. Draws your keyboard from its ZMK keymap, with live key highlights, layer indicators, mouse keys and a full theme editor — for ZMK keyboards over BLE or USB.
 
-> Works with any ZMK split keyboard: **Corne**, **VTwin**, **Lily58**, etc.
+> Layers, legends and key positions are read from your `.keymap` and a ZMK physical layout. No code changes for another keyboard.
 
 ![widget preview](docs/preview.jpg)
 
@@ -11,9 +11,10 @@ Real-time key-press visualizer for OBS Studio. Shows a live Corne split-keyboard
 ## Features
 
 - **Key highlights** — each key glows on press, fades on release with a configurable trail
-- **Layer detection** — BASE / LOWER / RAISE / ADJUST / RGB / STENO chips update automatically
-- **Mouse layer** — cursor movement and button presses light up the Adjust layer keys
-- **Layout auto-detection** — QWERTY / Russian / Colemak-DH synced from Hyprland
+- **Drawn from the keymap** — edit the `.keymap` and the picture changes, without a restart
+- **Layer detection** — the active layer is worked out from the keys pressed ([limits](#what-is-detected-and-what-is-guessed))
+- **Mouse keys** — movement, buttons and scrolling light up the keys bound to them
+- **OS layout** — English / Russian / Colemak-DH legends follow niri or Hyprland
 - **Theme editor** — full visual editor with 11 built-in themes, custom themes, live preview
 - **Transparent background** — drops cleanly into any OBS scene
 
@@ -23,15 +24,19 @@ Real-time key-press visualizer for OBS Studio. Shows a live Corne split-keyboard
 
 ```
 ZMK keyboard (BLE / USB)
-        │  evdev /dev/input/eventX
-        ▼
-  key-bridge.py  ──── WebSocket ws://localhost:8765 ────▶  obs-widget.html
+        │  evdev /dev/input/eventX          config.toml → .keymap + geometry
+        ▼                                        │
+  key-bridge.py  ◀───────────────────────────────┘
+        │
+        ├──────────── WebSocket ws://127.0.0.1:8765 ───▶  obs-widget.html
         │                                                   (OBS Browser Source)
         └─────────────────────────────────────────────────▶  theme-editor.html
                                                             (regular browser)
 ```
 
-`key-bridge.py` reads raw HID events via **evdev**, resolves layers and phantom-Shift pairs from ZMK's BLE HID encoding, and broadcasts JSON events over a local WebSocket. Both the widget and the theme editor connect to the same bridge.
+`key-bridge.py` reads HID events via **evdev**, finds the key and layer that produce them in the keymap, and sends key positions over a local WebSocket. The widget and the theme editor only draw what the bridge sends.
+
+Key presses are never logged or stored. The bridge listens on 127.0.0.1 and refuses connections from web sites; only pages opened from disk and local programs can connect.
 
 ---
 
@@ -40,10 +45,10 @@ ZMK keyboard (BLE / USB)
 | Requirement | Notes |
 |---|---|
 | Linux | evdev — no Windows / macOS support |
-| Python 3.10+ | |
+| Python 3.11+ | |
 | OBS Studio with Browser Source | `obs-studio-browser` on Arch; built-in on Ubuntu |
-| ZMK keyboard | Any ZMK device; tested on Corne BLE and VTwin |
-| Hyprland *(optional)* | Required for automatic layout switching |
+| ZMK keyboard | and its `.keymap` file |
+| niri or Hyprland *(optional)* | Required for automatic OS layout switching |
 
 ---
 
@@ -57,14 +62,63 @@ bash install.sh
 
 `install.sh` will:
 1. Create a Python venv and install dependencies
-2. Install and enable the `zmk-bridge.service` systemd user service
-3. Add your user to the `input` group if needed
+2. Create `config.toml` from `config.example.toml`
+3. Install the `zmk-bridge.service` systemd user service (it is not enabled at login)
+4. Add your user to the `input` group if needed
 
 Then:
-1. Open OBS → **Sources** → **+** → **Browser Source**
-2. ✅ **Local file** → select `obs-widget.html`
-3. Width **920**, Height **200** → **OK**
-4. Open `theme-editor.html` in a browser to customize
+1. Set `keymap` and `geometry` in `config.toml` ([details](#keyboard-layout))
+2. Start the bridge: `systemctl --user start zmk-bridge`
+3. Open OBS → **Sources** → **+** → **Browser Source**
+4. ✅ **Local file** → select `obs-widget.html`
+5. Width **680**, Height **260** → **OK** (a smaller source scales the widget down)
+6. Open `theme-editor.html` in a browser to customize
+
+---
+
+## Keyboard layout
+
+Everything about the keyboard is set in `config.toml`:
+
+```toml
+keymap = "~/zmk-config/config/corne.keymap"
+geometry = "layouts/corne-6col.dtsi"
+```
+
+- **`keymap`** — a ZMK `.keymap`. Use the file your firmware is built from, or drop another one anywhere and put its path here. Files it includes are looked up next to it, in `dts/` and in `include/`.
+- **`geometry`** — a file with a `zmk,physical-layout` node. ZMK ships them in [`app/dts/layouts`](https://github.com/zmkfirmware/zmk/tree/main/app/dts/layouts).
+
+The bridge picks up changes in these files within a second. If a file has an error, the message appears in the widget and in the journal, and the last valid layout stays on screen, even after a restart.
+
+The widget shows what the *file* says. After editing the keymap, flash the keyboard too. Changes made in ZMK Studio are stored in the keyboard and are not visible here.
+
+Hold-taps, mod-morphs and tap-dances show the second function in small print. Macros and unknown behaviors show their `display-name` or name. Transparent keys show the dimmed legend of the layer below. Combos are listed in the theme editor.
+
+Two tables cover what a keymap cannot tell:
+
+```toml
+[labels]                      # replacement legends
+default_layer = "QWERTY"      # layer, by node name
+"&my_macro" = "MAIL"          # behavior
+"&bt BT_SEL 0" = "PC"         # behavior with parameters
+
+[emits]                       # key sent by a behavior written in C
+"&my_shift" = "LSHIFT"
+```
+
+### What is detected and what is guessed
+
+A keyboard sends key codes, never its layer. So:
+
+| | |
+|---|---|
+| **Certain** | the key code; whether Shift was added by the firmware (`!` on a symbol layer) or pressed by hand |
+| **Certain** | the key, if only one key in the keymap sends this code |
+| **Guess** | the layer: the base layer if it has the code, otherwise the lowest layer that does |
+| **Guess** | the key, if several keys send the same code |
+| **Not visible** | holding a layer key alone; `&to`, `&tog` and combos that switch layers; keys that send nothing (`&bt`, `&rgb_ug`) |
+
+A layer stays on screen for 0.8 s after its last key. If you switch the base layer on the keyboard (say, to Colemak), click its name in the widget (OBS: right-click → *Interact*) or in the theme editor, or set `base_layer` in `config.toml`. Keys typed by a macro light up as if pressed.
 
 ---
 
@@ -87,19 +141,14 @@ venv/bin/pip install -r requirements.txt
 ### 3. Systemd service
 
 ```bash
-# ZMK / BLE keyboards (Corne, VTwin, etc.)
+cp config.example.toml config.toml
 sed "s|INSTALL_DIR|$PWD|g" systemd/zmk-bridge.service \
     > ~/.config/systemd/user/zmk-bridge.service
-
-# — OR — any wired keyboard
-sed "s|INSTALL_DIR|$PWD|g" systemd/zmk-bridge-any.service \
-    > ~/.config/systemd/user/zmk-bridge-any.service
-
 systemctl --user daemon-reload
-systemctl --user enable --now zmk-bridge.service
+systemctl --user start zmk-bridge.service
 ```
 
-> Run **only one** service at a time — both bind to port 8765.
+`launch-obs.sh` and `obs-script.py` start the service together with OBS. To run it from login instead: `systemctl --user enable zmk-bridge.service`.
 
 Verify it's working:
 ```bash
@@ -108,9 +157,10 @@ journalctl --user -u zmk-bridge.service -f
 
 Expected output:
 ```
-[kbd] connected: /dev/input/eventX  (Corne Keyboard)
-[mou] connected: /dev/input/eventY  (Corne Mouse)
-[lay] initial layout: qwerty
+[map] corne.keymap: 3 layers, 42 keys
+[ws] listening on ws://127.0.0.1:8765
+[dev] connected: /dev/input/eventX  (Corne Keyboard)
+[dev] connected: /dev/input/eventY  (Corne Mouse)
 ```
 
 ### 4. OBS Browser Source
@@ -119,21 +169,21 @@ Expected output:
 |---|---|
 | Local file | ✅ checked |
 | File path | `/path/to/obs-zmk-widget/obs-widget.html` |
-| Width | 920 |
-| Height | 200 |
+| Width | 680 |
+| Height | 260 |
 | Background colour | `#00000000` (transparent) |
 
 ---
 
 ## Theme editor
 
-Open `theme-editor.html` in any browser (Chromium recommended for accurate color pickers).
+Open `theme-editor.html` in a Chromium-based browser. Firefox hides that the page is a local file, so the bridge refuses it.
 
 **Sidebar** — 11 built-in themes grouped by *Color* and *Animated*. Your custom themes live in *My Themes*.
 
 **Controls:**
 - Key idle colors — background, border, label
-- Per-layer accent colors — the glow when a key on that layer is pressed
+- Per-layer accent colors — the glow when a key on that layer is pressed; layers without a color of their own repeat the first ones
 - Animation effect — None / Glow Pulse / Rainbow / Breathe
 - Trail duration — how long the fade lasts after key release
 
@@ -148,50 +198,33 @@ Open `theme-editor.html` in any browser (Chromium recommended for accurate color
 
 ---
 
-## Switching service modes
+## Choosing the keyboard
 
-```bash
-# Switch to BLE mode
-systemctl --user stop zmk-bridge-any && systemctl --user start zmk-bridge
+`device` in `config.toml`:
 
-# Switch to any-keyboard mode
-systemctl --user stop zmk-bridge && systemctl --user start zmk-bridge-any
-```
+| Value | Devices |
+|---|---|
+| `"auto"` | every ZMK keyboard, USB and Bluetooth |
+| `"any"` | every other keyboard |
+| `"/dev/input/event5"` | one device |
+| `"part of the name"` | devices whose name contains the text |
 
 ---
 
 ## Running manually (no systemd)
 
 ```bash
-venv/bin/python key-bridge.py              # ZMK / BLE keyboards
-venv/bin/python key-bridge.py --any        # any keyboard
-venv/bin/python key-bridge.py /dev/input/eventX  # specific device path
+venv/bin/python key-bridge.py
+venv/bin/python key-bridge.py --config other.toml
 ```
 
 ---
 
 ## OBS script (optional)
 
-`obs-script.py` is an OBS Lua/Python script that starts and stops the bridge service automatically with OBS.
+`obs-script.py` is an OBS Python script that starts and stops the bridge service together with OBS.
 
 **Add it:** OBS → Tools → Scripts → **+** → select `obs-script.py`
-
-You can choose BLE or any-keyboard mode from the script settings panel.
-
----
-
-## Adapting to a different keyboard layout
-
-The widget is built for the **Corne** (3×6 + 3 thumbs per half). To adapt it, edit these sections in `obs-widget.html`:
-
-| Variable | Description |
-|---|---|
-| `LEFT_ROWS` / `RIGHT_ROWS` | Physical key grid (browser `e.code` values) |
-| `LEFT_THUMBS` / `RIGHT_THUMBS` | Thumb cluster keys |
-| `BASE_QWERTY` / `BASE_COLEMAK` / `BASE_RUSSIAN` | Label maps for base layer |
-| `LAYER_LABELS` | Labels for layers 1–5 |
-| `LAYER_REMAP` | OS key code → physical Corne position (for remapped layers) |
-| `MOUSE_TO_POS` | Mouse button → physical key position on Adjust layer |
 
 ---
 
@@ -212,20 +245,16 @@ groups $USER   # must include 'input'
 ```bash
 # List all evdev devices
 python3 -c "import evdev; [print(p, evdev.InputDevice(p).name) for p in evdev.list_devices()]"
-# Pass the path manually
-venv/bin/python key-bridge.py /dev/input/eventX
 ```
+Then set the path or a part of the name as `device` in `config.toml`.
 
-**RAISE layer symbols appear as LOWER when typing fast**
+**A key shows a wrong or cryptic legend, or does not light up**
 
-Increase `PHANTOM_MS` in `key-bridge.py` (line ~186):
-```python
-PHANTOM_MS = 0.030  # try 30 ms instead of 20 ms
-```
+Add it to `[labels]` or `[emits]` in `config.toml`, see [Keyboard layout](#keyboard-layout).
 
-**Layout not switching automatically**
+**OS layout not switching automatically**
 
-Automatic layout detection requires **Hyprland**. On other compositors, click the **QWR** / **РУС** / **CMK** button in the widget manually to cycle layouts.
+This needs **niri** or **Hyprland**. On other compositors, click the **QWR** / **РУС** / **CMK** button in the widget to cycle legends.
 
 ---
 
@@ -233,20 +262,25 @@ Automatic layout detection requires **Hyprland**. On other compositors, click th
 
 ```
 obs-zmk-widget/
+├── config.example.toml   # Settings; your copy is config.toml
+├── layouts/              # Sample ZMK keymap and geometry (Corne)
 ├── obs-widget.html       # OBS Browser Source — the keyboard overlay
 ├── theme-editor.html     # Theme editor — open in a regular browser
-├── key-bridge.py         # Python bridge: evdev → WebSocket
+├── keyboard.js, .css     # Keyboard drawing shared by both pages
+├── key-bridge.py         # Bridge: evdev → WebSocket
+├── keymap.py             # Reads the .keymap and the geometry
+├── tracker.py            # Finds the key and layer behind a key code
+├── tests/                # python -m unittest discover tests
 ├── obs-script.py         # Optional OBS script to manage the service
 ├── launch-obs.sh         # Optional: launch OBS with NVIDIA offload + bridge start
-├── requirements.txt      # Python deps (evdev, websockets)
+├── requirements.txt      # Python deps (evdev, websockets, pcpp)
 ├── install.sh            # One-command installer
 └── systemd/
-    ├── zmk-bridge.service      # For ZMK / BLE keyboards
-    └── zmk-bridge-any.service  # For any keyboard
+    └── zmk-bridge.service
 ```
 
 ---
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The files in `layouts/` come from [ZMK](https://github.com/zmkfirmware/zmk), MIT, Copyright (c) 2020 The ZMK Contributors.
