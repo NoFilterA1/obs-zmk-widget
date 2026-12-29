@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>ZMK Widget — Theme Editor</title>
+<link rel="stylesheet" href="keyboard.css">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -320,42 +321,23 @@ body {
 }
 
 /* mini keyboard */
-.mini-kbd {
-  display: inline-flex;
-  gap: 14px;
+.mini-frame {
+  display: inline-block;
   padding: 10px 12px;
   background: var(--surf2);
   border: 1px solid var(--bd);
   border-radius: 8px;
 }
-.mini-half { display: flex; flex-direction: column; gap: 2px; }
-.mrow      { display: flex; gap: 2px; }
-.mrow.tl   { padding-left: calc(2 * 24px + 2 * 2px); }
-.mrow.tr   { padding-right: calc(2 * 24px + 2 * 2px); }
-
-.mk {
-  width: 24px; height: 19px;
-  border-radius: 3px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 5.5px; font-weight: 600;
-  border: 1px solid;
-  position: relative; overflow: hidden;
-  flex-shrink: 0; letter-spacing: -.2px;
-}
-.mk::after {
-  content: '';
-  position: absolute; inset: 0;
-  background: radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.07) 0%, transparent 70%);
-  pointer-events: none;
-}
-.mk.mo { border-style: dashed; }
+.pv-error { margin-top: 6px; max-width: 420px; color: #ffb347; }
+.pv-error:empty { display: none; }
+.pv-combos { margin-top: 8px; max-width: 420px; font-size: 9px; color: var(--text2); }
 
 /* layer chips */
 .chips { display: flex; gap: 4px; flex-wrap: wrap; }
 .chip {
   padding: 2px 8px; border-radius: 20px;
   font-size: 8px; font-weight: 700; letter-spacing: 1px;
-  border: 1px solid currentColor; opacity: .25;
+  border: 1px solid currentColor; opacity: .25; cursor: pointer;
   transition: opacity .1s, box-shadow .1s;
 }
 .chip.active { opacity: 1; box-shadow: 0 0 6px currentColor; }
@@ -380,23 +362,6 @@ body {
   background: radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.05) 0%, transparent 70%);
   pointer-events: none;
 }
-
-/* animations */
-@keyframes glow-pulse {
-  0%,100% { filter: brightness(1); }
-  50%      { filter: brightness(1.6); }
-}
-@keyframes rainbow-hue {
-  from { filter: hue-rotate(0deg); }
-  to   { filter: hue-rotate(360deg); }
-}
-@keyframes breathe {
-  0%,100% { opacity: .55; }
-  50%      { opacity: 1; }
-}
-.mk.ap { animation: glow-pulse var(--mk-dur, 1.5s) ease-in-out infinite; }
-.mk.ar { animation: rainbow-hue var(--mk-dur, 3s) linear infinite; }
-.mk.ab { animation: breathe var(--mk-dur, 2s) ease-in-out infinite; }
 
 /* ══════════════════════════════════════════════════════════
    DIALOGS
@@ -539,7 +504,9 @@ body {
       <div class="prev-col">
         <div>
           <div class="pv-title">Preview</div>
-          <div id="mini-kbd" class="mini-kbd"></div>
+          <div class="mini-frame"><div id="mini-kbd"></div></div>
+          <div class="pv-error" id="pv-error"></div>
+          <div class="pv-combos" id="pv-combos"></div>
         </div>
         <div>
           <div class="chips" id="pv-chips"></div>
@@ -584,12 +551,11 @@ body {
   </div>
 </div>
 
+<script src="keyboard.js"></script>
 <script>
 // ═══════════════════════════════════════════════════════════
 //  DATA
 // ═══════════════════════════════════════════════════════════
-const LAYER_NAMES = ['BASE','LOWER','RAISE','ADJUST','RGB','STENO'];
-
 const BUILTIN = [
   { id:'cyberpunk',  name:'Cyberpunk',   group:'color',
     keyBg:'#120c22', keyBorder:'#4b376e', keyLabel:'#aa91d2',
@@ -644,6 +610,12 @@ let theme   = {};           // current editing values
 let activeId = null;        // id of loaded theme
 let isDirty  = false;       // modified since last save?
 let customThemes = [];      // user-created themes
+let view, bridge;           // keyboard preview and bridge connection
+
+/** Layers of the current keymap; without one, as many as the theme has colors. */
+function layerNames() {
+  return view.layers.length ? view.layers.map(l => l.name) : theme.layers.map((_, i) => `LAYER ${i}`);
+}
 
 // ═══════════════════════════════════════════════════════════
 //  PERSISTENCE
@@ -977,15 +949,18 @@ function syncControls() {
 function buildLayerGrid() {
   const grid = document.getElementById('layer-grid');
   grid.innerHTML = '';
-  LAYER_NAMES.forEach((name, i) => {
+  layerNames().forEach((name, i) => {
     const cell = document.createElement('div');
     cell.className = 'lc';
     cell.innerHTML = `
-      <label>${name}</label>
-      <input type="color" id="lc-${i}" value="${theme.layers[i]}">
-      <span class="hx" id="lh-${i}">${theme.layers[i]}</span>`;
+      <label></label>
+      <input type="color" id="lc-${i}" value="${layerColor(theme, i)}">
+      <span class="hx" id="lh-${i}">${layerColor(theme, i)}</span>`;
+    cell.querySelector('label').textContent = name;
     grid.appendChild(cell);
     cell.querySelector(`#lc-${i}`).addEventListener('input', e => {
+      // give the layers before this one their own colors, they were repeated until now
+      while (theme.layers.length < i) theme.layers.push(layerColor(theme, theme.layers.length));
       theme.layers[i] = e.target.value;
       document.getElementById(`lh-${i}`).textContent = e.target.value;
       onChange();
@@ -1004,198 +979,35 @@ document.getElementById('theme-name').addEventListener('input', () => {
 });
 
 // ═══════════════════════════════════════════════════════════
-//  MINI KEYBOARD
-// ═══════════════════════════════════════════════════════════
-// [code, label] pairs — code matches obs-widget.html physical layout
-const MK_LEFT_ROWS = [
-  [['Tab','TAB'],['KeyQ','Q'],['KeyW','W'],['KeyE','E'],['KeyR','R'],['KeyT','T']],
-  [['ShiftLeft','SHF'],['KeyA','A'],['KeyS','S'],['KeyD','D'],['KeyF','F'],['KeyG','G']],
-  [['ControlLeft','CTL'],['KeyZ','Z'],['KeyX','X'],['KeyC','C'],['KeyV','V'],['KeyB','B']],
-];
-const MK_LEFT_THUMB  = [['MetaLeft','GUI'],['__MO1__','▼'],['Space','SPC']];
-const MK_RIGHT_ROWS = [
-  [['KeyY','Y'],['KeyU','U'],['KeyI','I'],['KeyO','O'],['KeyP','P'],['Backspace','BSP']],
-  [['KeyH','H'],['KeyJ','J'],['KeyK','K'],['KeyL','L'],['Semicolon',';'],['Quote',"'"]],
-  [['KeyN','N'],['KeyM','M'],['Comma',','],['Period','.'],['Slash','/'],['Escape','ESC']],
-];
-const MK_RIGHT_THUMB = [['Enter','RET'],['__MO2__','▼'],['AltRight','ALT']];
-
-const MOUSE_TO_POS = {
-  BtnLeft:'KeyY', BtnRight:'KeyU', BtnMiddle:'KeyI', BtnSide:'KeyO', BtnExtra:'KeyP',
-};
-const MOUSE_MOVE_TO_POS = {
-  MouseLeft:'KeyH', MouseRight:'KeyL', MouseUp:'KeyK', MouseDown:'KeyJ',
-};
-const LAYER_REMAP = {
-  1: { Digit1:'KeyQ',Digit2:'KeyW',Digit3:'KeyE',Digit4:'KeyR',Digit5:'KeyT',
-       Digit6:'KeyY',Digit7:'KeyU',Digit8:'KeyI',Digit9:'KeyO',Digit0:'KeyP',
-       ArrowLeft:'KeyH',ArrowDown:'KeyJ',ArrowUp:'KeyK',ArrowRight:'KeyL' },
-  3: { F1:'ShiftLeft',F2:'KeyA',F3:'KeyS',F4:'KeyD',F5:'KeyF',F6:'KeyG',
-       F7:'ControlLeft',F8:'KeyZ',F9:'KeyX',F10:'KeyC',F11:'KeyV',F12:'KeyB' },
-};
-
-// key press state
-let currentLayer    = 0;
-let layerLingerTimer = null;
-let LAYER_COLOR      = {};
-const heldCodes      = new Set();
-const litElements    = {};
-const trailTimers    = {};
-let mkElements       = {}; // code → .mk DOM element
-
-const ANIM_MAP = { 'glow-pulse':'ap', 'rainbow':'ar', 'breathe':'ab' };
-const ANIM_DUR  = { 'glow-pulse':1.5, 'rainbow':3, 'breathe':2 };
-let animClass = '';
-
-function computeLayerColor() {
-  LAYER_COLOR = {};
-  theme.layers.forEach((hex, i) => {
-    const [r,g,b] = hexToRgb(hex);
-    LAYER_COLOR[i] = {
-      bg:     `rgba(${r},${g},${b},.22)`,
-      border: `rgba(${r},${g},${b},.9)`,
-      glow:   `rgba(${r},${g},${b},.5)`,
-    };
-  });
-
-  animClass = ANIM_MAP[theme.animation] ?? '';
-  if (animClass) {
-    const dur = (ANIM_DUR[theme.animation] ?? 2) / (theme.animationSpeed || 1);
-    document.documentElement.style.setProperty('--mk-dur', dur.toFixed(2) + 's');
-  }
-}
-
-function detectLayer(code) {
-  if (/^Digit[0-9]$/.test(code)) return 1;
-  if (/^Arrow/.test(code)) return 1;
-  if (/^F([1-9]|1[0-2])$/.test(code)) return 3;
-  if (MOUSE_TO_POS[code]) return 3;
-  if (MOUSE_MOVE_TO_POS[code]) return 3;
-  return 0;
-}
-
-function resolvePos(code) {
-  if (MOUSE_TO_POS[code]) return MOUSE_TO_POS[code];
-  if (MOUSE_MOVE_TO_POS[code]) return MOUSE_MOVE_TO_POS[code];
-  if (/^Digit[0-9]$/.test(code) || /^Arrow/.test(code)) return LAYER_REMAP[1][code] ?? code;
-  return (LAYER_REMAP[currentLayer]?.[code]) ?? code;
-}
-
-function setLayer(l) {
-  if (currentLayer === l) return;
-  currentLayer = l;
-  document.querySelectorAll('#pv-chips .chip').forEach(c =>
-    c.classList.toggle('active', +c.dataset.l === l));
-  const mo1 = mkElements['__MO1__'];
-  const mo2 = mkElements['__MO2__'];
-  [['__MO1__', l===1||l===3], ['__MO2__', l===2||l===3]].forEach(([code, on]) => {
-    const el = mkElements[code]; if (!el) return;
-    if (on) {
-      const c = LAYER_COLOR[l] ?? LAYER_COLOR[0] ?? {};
-      el.style.background  = c.bg  ?? '';
-      el.style.borderColor = c.border ?? '';
-      el.style.boxShadow   = `0 0 5px ${c.glow ?? 'transparent'}`;
-    } else {
-      el.style.background = el.style.borderColor = el.style.boxShadow = '';
-    }
-  });
-}
-
-const ALL_ANIM = ['ap', 'ar', 'ab'];
-
-function pressKey(code) {
-  const pos = resolvePos(code);
-  const el  = mkElements[pos] ?? mkElements[code];
-  if (!el) return;
-  const tk = pos in mkElements ? pos : code;
-  if (trailTimers[tk]) { clearTimeout(trailTimers[tk]); delete trailTimers[tk]; }
-  const c = LAYER_COLOR[currentLayer] ?? LAYER_COLOR[0] ?? {};
-  el.style.background  = c.bg     ?? '';
-  el.style.borderColor = c.border ?? '';
-  el.style.boxShadow   = `0 0 6px ${c.glow ?? 'transparent'}, 0 0 12px ${c.glow ?? 'transparent'}`;
-  ALL_ANIM.forEach(a => el.classList.remove(a));
-  if (animClass) el.classList.add(animClass);
-  litElements[code] = { el, tk };
-}
-
-function releaseKey(code) {
-  const entry = litElements[code]; delete litElements[code];
-  if (!entry) return;
-  const { el, tk } = entry;
-  const ms = theme.trailMs ?? 80;
-  trailTimers[tk] = setTimeout(() => {
-    ALL_ANIM.forEach(a => el.classList.remove(a));
-    idleStyle(el);
-    el.style.color = colorToHex(theme.keyLabel) + '99';
-    delete trailTimers[tk];
-  }, ms);
-}
-
-function clearAllKeys() {
-  heldCodes.clear();
-  for (const t of Object.values(trailTimers)) clearTimeout(t);
-  Object.keys(trailTimers).forEach(k => delete trailTimers[k]);
-  Object.keys(litElements).forEach(k => delete litElements[k]);
-  const lbl = colorToHex(theme.keyLabel) + '99';
-  mkeyEls.forEach(el => { ALL_ANIM.forEach(a => el.classList.remove(a)); idleStyle(el); el.style.color = lbl; });
-}
-
-let mkeyEls = []; // all .mk elements (for theme color updates)
-
-function buildMiniKbd() {
-  const kbd = document.getElementById('mini-kbd');
-  kbd.innerHTML = '';
-  mkeyEls = [];
-  mkElements = {};
-
-  function makeKey(code, lbl, isMO=false) {
-    const k = document.createElement('div');
-    k.className = 'mk' + (isMO ? ' mo' : '');
-    k.textContent = lbl.slice(0,3);
-    mkeyEls.push(k);
-    if (code) mkElements[code] = k;
-    return k;
-  }
-
-  function half(rows, thumbs, isRight) {
-    const h = document.createElement('div');
-    h.className = 'mini-half';
-    rows.forEach(row => {
-      const r = document.createElement('div');
-      r.className = 'mrow';
-      row.forEach(([code,lbl]) => r.appendChild(makeKey(code,lbl)));
-      h.appendChild(r);
-    });
-    const tr = document.createElement('div');
-    tr.className = 'mrow ' + (isRight ? 'tr' : 'tl');
-    thumbs.forEach(([code,lbl]) => tr.appendChild(makeKey(code, lbl, code.startsWith('__MO'))));
-    h.appendChild(tr);
-    return h;
-  }
-
-  kbd.appendChild(half(MK_LEFT_ROWS,  MK_LEFT_THUMB,  false));
-  kbd.appendChild(half(MK_RIGHT_ROWS, MK_RIGHT_THUMB, true));
-}
-
-function idleStyle(el) {
-  el.style.background  = theme.keyBg;
-  el.style.borderColor = colorToHex(theme.keyBorder) + '80';
-  el.style.boxShadow   = '';
-}
-
-function updateMiniKbd() {
-  // Build set of elements currently lit (pressed)
-  const litEls = new Set(Object.values(litElements).map(e => e.el));
-  const lbl = colorToHex(theme.keyLabel) + '99';
-  mkeyEls.forEach(k => {
-    if (!litEls.has(k)) idleStyle(k);
-    k.style.color = lbl;
-  });
-}
-
-// ═══════════════════════════════════════════════════════════
 //  PREVIEW
 // ═══════════════════════════════════════════════════════════
+let gridNames = '';
+
+/** The keymap or the shown layer changed. */
+function onKeyboardChange() {
+  const names = layerNames().join('\n');
+  if (names !== gridNames) {
+    gridNames = names;
+    buildLayerGrid();
+    updatePreview();
+  }
+  document.getElementById('pv-combos').textContent = (view.keymap?.combos ?? []).map(combo =>
+    combo.pos.map(pos => view.layers[view.keymap.base].keys[pos].t).join('+') + ' = ' + combo.t).join(' · ');
+  updateChips();
+}
+
+/** Clicking a layer tells the bridge which one the keyboard rests on. */
+function updateChips() {
+  const chips = document.getElementById('pv-chips');
+  chips.replaceChildren(...layerNames().map((name, i) => {
+    const c = document.createElement('div');
+    c.className = 'chip' + (i === view.layer ? ' active' : '');
+    c.textContent = name;
+    c.style.color = layerColor(theme, i);
+    c.onclick = () => bridge.selectLayer(i);
+    return c;
+  }));
+}
 const SAMPLE = ['Q','W','E','R','T','Y'];
 
 function animCss(anim, speed) {
@@ -1207,27 +1019,15 @@ function animCss(anim, speed) {
 }
 
 function updatePreview() {
-  computeLayerColor();
-  updateMiniKbd();
-
-  // layer chips
-  const chips = document.getElementById('pv-chips');
-  chips.innerHTML = '';
-  LAYER_NAMES.forEach((name, i) => {
-    const c = document.createElement('div');
-    c.className = 'chip' + (i === currentLayer ? ' active' : '');
-    c.dataset.l = i;
-    c.textContent = name;
-    c.style.color = theme.layers[i];
-    chips.appendChild(c);
-  });
+  view.setTheme(themeForWidget(theme));
+  updateChips();
 
   // pressed keys
   const pressed = document.getElementById('pv-pressed');
   pressed.innerHTML = '';
   const anim = animCss(theme.animation, theme.animationSpeed);
-  LAYER_NAMES.forEach((name, i) => {
-    const [r,g,b] = hexToRgb(theme.layers[i]);
+  layerNames().forEach((name, i) => {
+    const [r,g,b] = hexToRgb(layerColor(theme, i));
     const k = document.createElement('div');
     k.className = 'sk';
     k.textContent = SAMPLE[i] ?? name.slice(0,2);
@@ -1278,81 +1078,15 @@ document.getElementById('btn-copy').addEventListener('click', () => {
 });
 
 // ═══════════════════════════════════════════════════════════
-//  WEBSOCKET
+//  BRIDGE
 // ═══════════════════════════════════════════════════════════
-let ws;
-const wsDot   = document.getElementById('ws-dot');
-const wsLabel = document.getElementById('ws-label');
-
-function connectWS() {
-  ws = new WebSocket('ws://localhost:8765');
-  ws.onopen  = () => { wsDot.classList.add('ok'); wsLabel.textContent = 'bridge connected'; clearAllKeys(); };
-  ws.onclose = () => { wsDot.classList.remove('ok'); wsLabel.textContent = 'disconnected'; clearAllKeys(); setTimeout(connectWS, 2000); };
-
-  ws.onmessage = ({ data }) => {
-    let msg; try { msg = JSON.parse(data); } catch { return; }
-
-    // ignore our own theme updates being echoed back
-    if (msg.type === 'UPDATE_THEME') return;
-
-    if (msg.type === 'layout') return; // layout doesn't affect key display here
-
-    if (msg.type === 'mouse_move') {
-      setLayer(3);
-      clearTimeout(layerLingerTimer);
-      layerLingerTimer = setTimeout(() => { setLayer(0); layerLingerTimer = null; }, 800);
-      return;
-    }
-
-    const code = msg.code;
-    if (!code) return;
-
-    if (msg.type === 'cancel') {
-      heldCodes.delete(code); releaseKey(code); return;
-    }
-
-    if (msg.type === 'keydown') {
-      if (heldCodes.has(code)) return;
-      heldCodes.add(code);
-      clearTimeout(layerLingerTimer); layerLingerTimer = null;
-
-      let layer = detectLayer(code);
-
-      // phantom-shift fallback (same logic as widget)
-      if (msg.layer === 'raise') layer = 2;
-      if (layer === 1 && /^Digit[0-9]$/.test(code) && !msg.layer &&
-          (heldCodes.has('ShiftLeft') || heldCodes.has('ShiftRight'))) {
-        layer = 2;
-        for (const sh of ['ShiftLeft','ShiftRight'])
-          if (heldCodes.has(sh)) { heldCodes.delete(sh); releaseKey(sh); }
-      }
-
-      setLayer(layer);
-      pressKey(code);
-      // sync chips active state
-      document.querySelectorAll('#pv-chips .chip').forEach(c =>
-        c.classList.toggle('active', +c.dataset.l === currentLayer));
-
-    } else if (msg.type === 'keyup') {
-      heldCodes.delete(code);
-      releaseKey(code);
-      if (heldCodes.size === 0 && currentLayer !== 0) {
-        clearTimeout(layerLingerTimer);
-        layerLingerTimer = setTimeout(() => {
-          setLayer(0);
-          document.querySelectorAll('#pv-chips .chip').forEach(c =>
-            c.classList.toggle('active', +c.dataset.l === 0));
-          layerLingerTimer = null;
-        }, 800);
-      }
-    }
-  };
+function setStatus(connected) {
+  document.getElementById('ws-dot').classList.toggle('ok', connected);
+  document.getElementById('ws-label').textContent = connected ? 'bridge connected' : 'disconnected';
 }
 
 function sendLive() {
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'UPDATE_THEME', theme: themeForWidget(theme) }));
-  }
+  bridge?.send({ type: 'UPDATE_THEME', theme: themeForWidget(theme) });
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1360,8 +1094,6 @@ function sendLive() {
 // ═══════════════════════════════════════════════════════════
 customThemes = loadCustomThemes();
 buildSidebar();
-buildMiniKbd();
-
 // Restore last active theme
 const savedId = loadActiveId();
 const startPreset = findById(savedId) ?? BUILTIN[0];
@@ -1379,9 +1111,13 @@ nameEl.value = startPreset.name;
 nameEl.readOnly = isBuiltinId(activeId);
 
 highlightSidebar();
+view = new KeyboardView(document.getElementById('mini-kbd'), 30, onKeyboardChange);
 syncControls();
 updatePreview();
-connectWS();
+bridge = new BridgeClient(view, {
+  status: setStatus,
+  error: text => { document.getElementById('pv-error').textContent = text && `⚠ ${text}`; },
+});
 </script>
 </body>
 </html>

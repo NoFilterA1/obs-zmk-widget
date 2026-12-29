@@ -1,0 +1,42 @@
+/* Keyboard drawing shared by obs-widget.html and theme-editor.html.
+   Theme variables: --key-bg, --key-border, --key-label, --anim-dur; --glow is set per lit key. */
+.kbd { position: relative; }
+
+.key {
+  position: absolute;
+  border-radius: 14%;
+  background: color-mix(in srgb, var(--key-bg) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--key-border) 50%, transparent);
+  color: var(--key-label);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; line-height: 1.05; font-weight: 600;
+  overflow: hidden;
+  transition: background .1s ease, border-color .1s ease, box-shadow .12s ease, color .1s ease;
+}
+.key::after {
+  content: '';
+  position: absolute; inset: 0; border-radius: inherit;
+  background: radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.05) 0%, transparent 70%);
+  pointer-events: none;
+}
+.key .sub       { opacity: .65; }
+.key.layer      { border-style: dashed; }
+.key.through    { color: color-mix(in srgb, var(--key-label) 55%, transparent); }
+.key.none       { opacity: .3; }
+
+.key.lit {
+  opacity: 1;
+  color: #fff;
+  background:   color-mix(in srgb, var(--glow) 25%, transparent);
+  border-color: color-mix(in srgb, var(--glow) 90%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--glow) 55%, transparent),
+              0 0 18px color-mix(in srgb, var(--glow) 55%, transparent);
+  transition-duration: .05s;
+}
+
+@keyframes glow-pulse  { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.6); } }
+@keyframes rainbow-hue { from { filter: hue-rotate(0deg); } to { filter: hue-rotate(360deg); } }
+@keyframes breathe     { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.kbd[data-animation="glow-pulse"] .key.lit { animation: glow-pulse  var(--anim-dur) ease-in-out infinite; }
+.kbd[data-animation="rainbow"]    .key.lit { animation: rainbow-hue var(--anim-dur) linear infinite; }
+.kbd[data-animation="breathe"]    .key.lit { animation: breathe     var(--anim-dur) ease-in-out infinite; }

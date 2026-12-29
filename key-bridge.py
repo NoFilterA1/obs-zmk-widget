@@ -1,473 +1,400 @@
 #!/usr/bin/env python3
-"""
-Corne keyboard widget bridge for OBS.
-- Listens to Corne Keyboard + Corne Mouse via evdev
-- Polls hyprctl for layout changes (qwerty / colemak_dh)
-- Broadcasts all events over WebSocket to obs-corne.html
+"""Keyboard widget bridge: evdev → key positions → WebSocket on 127.0.0.1:8765.
 
-Requirements: pip install evdev websockets
+Usage: key-bridge.py [--config FILE]     (default: config.toml next to this script)
+
+Key presses are only sent to connected widgets; they are never logged or stored.
 """
 
+import argparse
 import asyncio
 import glob
 import json
 import os
 import sys
-import websockets
+from pathlib import Path
+
 import evdev
-from evdev import InputDevice, categorize, ecodes
+from evdev import ecodes
+from websockets.asyncio.server import broadcast, serve
+from websockets.exceptions import ConnectionClosed
 
-# ── evdev keyboard code → browser e.code ─────────────────────────────────────
-EVDEV_TO_WEB = {
-    'KEY_ESC': 'Escape',
-    'KEY_1': 'Digit1', 'KEY_2': 'Digit2', 'KEY_3': 'Digit3',
-    'KEY_4': 'Digit4', 'KEY_5': 'Digit5', 'KEY_6': 'Digit6',
-    'KEY_7': 'Digit7', 'KEY_8': 'Digit8', 'KEY_9': 'Digit9', 'KEY_0': 'Digit0',
-    'KEY_MINUS': 'Minus', 'KEY_EQUAL': 'Equal', 'KEY_BACKSPACE': 'Backspace',
-    'KEY_TAB': 'Tab',
-    'KEY_Q': 'KeyQ', 'KEY_W': 'KeyW', 'KEY_E': 'KeyE', 'KEY_R': 'KeyR',
-    'KEY_T': 'KeyT', 'KEY_Y': 'KeyY', 'KEY_U': 'KeyU', 'KEY_I': 'KeyI',
-    'KEY_O': 'KeyO', 'KEY_P': 'KeyP',
-    'KEY_LEFTBRACE': 'BracketLeft', 'KEY_RIGHTBRACE': 'BracketRight',
-    'KEY_ENTER': 'Enter', 'KEY_LEFTCTRL': 'ControlLeft',
-    'KEY_A': 'KeyA', 'KEY_S': 'KeyS', 'KEY_D': 'KeyD', 'KEY_F': 'KeyF',
-    'KEY_G': 'KeyG', 'KEY_H': 'KeyH', 'KEY_J': 'KeyJ', 'KEY_K': 'KeyK',
-    'KEY_L': 'KeyL', 'KEY_SEMICOLON': 'Semicolon', 'KEY_APOSTROPHE': 'Quote',
-    'KEY_GRAVE': 'Backquote', 'KEY_LEFTSHIFT': 'ShiftLeft',
-    'KEY_BACKSLASH': 'Backslash',
-    'KEY_Z': 'KeyZ', 'KEY_X': 'KeyX', 'KEY_C': 'KeyC', 'KEY_V': 'KeyV',
-    'KEY_B': 'KeyB', 'KEY_N': 'KeyN', 'KEY_M': 'KeyM',
-    'KEY_COMMA': 'Comma', 'KEY_DOT': 'Period', 'KEY_SLASH': 'Slash',
-    'KEY_RIGHTSHIFT': 'ShiftRight', 'KEY_LEFTALT': 'AltLeft',
-    'KEY_SPACE': 'Space', 'KEY_CAPSLOCK': 'CapsLock',
-    'KEY_F1': 'F1',   'KEY_F2': 'F2',   'KEY_F3': 'F3',  'KEY_F4': 'F4',
-    'KEY_F5': 'F5',   'KEY_F6': 'F6',   'KEY_F7': 'F7',  'KEY_F8': 'F8',
-    'KEY_F9': 'F9',   'KEY_F10': 'F10', 'KEY_F11': 'F11','KEY_F12': 'F12',
-    'KEY_RIGHTCTRL': 'ControlRight', 'KEY_RIGHTALT': 'AltRight',
-    'KEY_LEFTMETA': 'MetaLeft', 'KEY_RIGHTMETA': 'MetaRight',
-    'KEY_UP': 'ArrowUp', 'KEY_DOWN': 'ArrowDown',
-    'KEY_LEFT': 'ArrowLeft', 'KEY_RIGHT': 'ArrowRight',
-    'KEY_DELETE': 'Delete', 'KEY_INSERT': 'Insert',
-    'KEY_HOME': 'Home', 'KEY_END': 'End',
-    'KEY_PAGEUP': 'PageUp', 'KEY_PAGEDOWN': 'PageDown',
+import keymap
+from keymap import LayoutError
+from tracker import KeyTracker
+
+HOST, PORT = '127.0.0.1', 8765
+# Pages opened from disk (Chromium, OBS) and programs without an Origin header. Everything else
+# is refused, otherwise any web site open in a browser could read the keystrokes.
+ORIGINS = ['file://', 'http://absolute', 'https://absolute', None]
+
+RESCAN_S = 3.0          # look for new input devices
+RELOAD_S = 1.0          # look for changed layout files
+LAYER_LINGER_S = 0.8    # keep showing a momentary layer after its last key is released
+MOVE_HOLD_S = 0.12      # a pointer or wheel key counts as released after this pause
+
+ZMK_USB_ID = (0x1D50, 0x615E)  # default of ZMK for both USB and Bluetooth
+CACHE = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'obs-zmk-widget/last-good.json'
+
+KEY_NAMES = {ecodes.ecodes[name]: name for name in keymap.EVDEV_NAMES}
+REL_NAMES = {
+    ecodes.REL_X: 'REL_X', ecodes.REL_Y: 'REL_Y',
+    ecodes.REL_WHEEL: 'REL_WHEEL', ecodes.REL_HWHEEL: 'REL_HWHEEL',
 }
 
-# ── Mouse button code → widget code ──────────────────────────────────────────
-MOUSE_TO_WEB = {
-    ecodes.BTN_LEFT:   'BtnLeft',
-    ecodes.BTN_RIGHT:  'BtnRight',
-    ecodes.BTN_MIDDLE: 'BtnMiddle',
-    ecodes.BTN_SIDE:   'BtnSide',
-    ecodes.BTN_EXTRA:  'BtnExtra',
-}
 
-# ── WebSocket state ───────────────────────────────────────────────────────────
-clients: set = set()
-current_layout: str = 'qwerty'  # global state — sent to new clients on connect
-current_theme: dict = {}         # cached theme — sent to new widget clients on connect
-
-async def ws_handler(websocket):
-    global current_theme
-    clients.add(websocket)
-    print(f"[ws] client connected ({len(clients)} total)")
-    # Send current layout and theme immediately so widget starts in correct state
-    try:
-        await websocket.send(json.dumps({'type': 'layout', 'layout': current_layout}))
-        if current_theme:
-            await websocket.send(json.dumps({'type': 'UPDATE_THEME', 'theme': current_theme}))
-    except Exception:
-        pass
-    try:
-        async for message in websocket:
-            try:
-                data = json.loads(message)
-                # Cache theme updates so new clients get the latest theme
-                if data.get('type') == 'UPDATE_THEME' and data.get('theme'):
-                    current_theme = data['theme']
-                # Broadcast incoming message to everyone else
-                await broadcast(data, exclude=websocket)
-            except Exception as e:
-                print(f"[ws] error processing message: {e}")
-    except websockets.exceptions.ConnectionClosed:
-        pass
-    finally:
-        clients.discard(websocket)
-        print(f"[ws] client disconnected ({len(clients)} remaining)")
-
-async def broadcast(msg: dict, exclude=None):
-    if not clients:
-        return
-    data = json.dumps(msg)
-    dead = set()
-    for ws in clients.copy():
-        if ws == exclude:
-            continue
-        try:
-            await ws.send(data)
-        except Exception:
-            dead.add(ws)
-    clients.difference_update(dead)
-
-# ── Device finder ─────────────────────────────────────────────────────────────
-ANY_MODE = False  # set to True via --any flag
-
-def _scan_keyboards():
-    """Find ALL matching keyboard devices.
-    Default mode : all ZMK keyboards (name contains 'zmk' or 'corne').
-    --any mode   : all non-ZMK keyboards."""
-    REQUIRED = (ecodes.KEY_A, ecodes.KEY_Z, ecodes.KEY_SPACE)
-    results = []
-    for path in evdev.list_devices():
-        try:
-            d = InputDevice(path)
-            keys = d.capabilities().get(ecodes.EV_KEY, [])
-            if not all(k in keys for k in REQUIRED):
-                continue
-            is_zmk = any(w in d.name.lower() for w in ('zmk', 'corne'))
-            if ANY_MODE and not is_zmk:
-                results.append(d)
-            elif not ANY_MODE and is_zmk:
-                results.append(d)
-        except Exception:
-            continue
-    return results
-
-def _scan_paired_mouse(kbd_name: str = ''):
-    """Find the mouse HID device that belongs to the same keyboard.
-    Matches by shared name prefix and mouse capabilities.
-    ZMK BLE may name the mouse device without 'mouse' in the name — we detect
-    by capability (EV_REL or BTN_LEFT/BTN_RIGHT) instead of name alone."""
-    prefix = kbd_name.lower().replace('keyboard', '').strip()
-    best_fallback = None
-    for path in evdev.list_devices():
-        try:
-            d = InputDevice(path)
-            name = d.name.lower()
-            caps = d.capabilities()
-            has_mouse_caps = (
-                evdev.ecodes.EV_REL in caps or
-                any(c in caps.get(evdev.ecodes.EV_KEY, [])
-                    for c in (evdev.ecodes.BTN_LEFT, evdev.ecodes.BTN_RIGHT))
-            )
-            if not has_mouse_caps:
-                continue
-            is_zmk = any(w in name for w in ('corne', 'zmk'))
-            is_named_mouse = 'mouse' in name
-            # Accept any ZMK-named device with mouse caps, or any 'mouse'-named device
-            if not (is_zmk or is_named_mouse):
-                continue
-            if prefix and prefix in name:
-                return d            # exact paired device
-            if best_fallback is None and is_zmk:
-                best_fallback = d   # any ZMK device with mouse caps as fallback
-        except Exception:
-            continue
-    return best_fallback
-
-active_kbd_name: str = ''  # shared with mouse_loop for pairing
-
-async def _wait_for_keyboards(path_hint=None):
-    if path_hint:
-        return [InputDevice(path_hint)]
-    while True:
-        devs = _scan_keyboards()
-        if devs:
-            return devs
-        label = "any (non-ZMK) keyboard" if ANY_MODE else "ZMK keyboard"
-        print(f"[kbd] {label} not found — retrying in 3s…")
-        await asyncio.sleep(3)
-
-# ── Event readers ─────────────────────────────────────────────────────────────
-# ── Phantom Shift detection ───────────────────────────────────────────────────
-# ZMK sends RAISE symbols as Shift+key in a SINGLE HID report (≤8ms apart).
-# We BUFFER the ShiftLeft broadcast for 10ms. If another key arrives within
-# that window → it's a phantom pair (RAISE layer): cancel the buffer, send
-# only the real key with layer:'raise'. Otherwise flush the buffer normally.
-PHANTOM_MS = 0.020  # 20ms — 2.5× BLE poll (7.5ms), well below human Shift+key (>30ms)
-import time as _time
-
-_shift_tasks: dict[str, asyncio.Task] = {}  # pending delayed-send tasks
-_shift_times: dict[str, float] = {}         # press timestamps
-_phantom_shifts: set[str] = set()           # shifts that were buffered & cancelled
-
-async def _flush_shift(web_code: str):
-    """Fires after PHANTOM_MS if not cancelled — real Shift press."""
-    await asyncio.sleep(PHANTOM_MS)
-    _shift_tasks.pop(web_code, None)
-    _shift_times.pop(web_code, None)
-    await broadcast({'type': 'keydown', 'code': web_code})
-
-async def process_key(web_code: str, state: str, ev_time: float = 0.0):
-    # Use kernel event timestamp (not monotonic) so event-loop delays don't
-    # inflate the Shift→Digit gap and cause false phantom misses.
-
-    if state == 'down':
-        if web_code in ('ShiftLeft', 'ShiftRight'):
-            _shift_times[web_code] = ev_time
-            # Buffer — will be flushed after PHANTOM_MS unless cancelled
-            task = asyncio.create_task(_flush_shift(web_code))
-            _shift_tasks[web_code] = task
-
-        else:
-            # Check if a buffered Shift is pending (phantom pair)
-            phantom = None
-            for sh in ('ShiftLeft', 'ShiftRight'):
-                if sh in _shift_tasks and sh in _shift_times:
-                    if (ev_time - _shift_times[sh]) < PHANTOM_MS:
-                        phantom = sh
-                        break
-
-            if phantom:
-                # Cancel buffer, never send ShiftLeft
-                _shift_tasks.pop(phantom).cancel()
-                _shift_times.pop(phantom, None)
-                _phantom_shifts.add(phantom)
-                await broadcast({'type': 'keydown', 'code': web_code, 'layer': 'raise'})
-            elif _phantom_shifts:
-                # Rollover: phantom Shift still held by ZMK (multiple RAISE keys in one
-                # HID report). Shift was already consumed for the first key — tag the rest.
-                await broadcast({'type': 'keydown', 'code': web_code, 'layer': 'raise'})
-            else:
-                await broadcast({'type': 'keydown', 'code': web_code})
-
-    else:  # up
-        if web_code in ('ShiftLeft', 'ShiftRight'):
-            # Cancel buffer if released before flush (e.g. very quick tap)
-            task = _shift_tasks.pop(web_code, None)
-            if task:
-                task.cancel()
-            _shift_times.pop(web_code, None)
-            if web_code in _phantom_shifts:
-                _phantom_shifts.discard(web_code)
-                return  # suppress phantom keyup — was never sent
-        await broadcast({'type': 'keyup', 'code': web_code})
+def log(message):
+    print(message, flush=True)
 
 
-async def read_keyboard(dev: InputDevice):
-    print(f"[kbd] {dev.path}  ({dev.name})")
-    try:
-        async for event in dev.async_read_loop():
-            if event.type != ecodes.EV_KEY:
-                continue
-            key_event = categorize(event)
-            name = ecodes.KEY.get(event.code)
-            if isinstance(name, list):
-                name = name[0]
-            if not isinstance(name, str):
-                continue
-            web_code = EVDEV_TO_WEB.get(name)
-            if not web_code:
-                continue
-            ev_time = event.sec + event.usec / 1_000_000
-            if key_event.keystate == key_event.key_down:
-                await process_key(web_code, 'down', ev_time)
-            elif key_event.keystate == key_event.key_up:
-                await process_key(web_code, 'up', ev_time)
-    except OSError:
-        print("[kbd] Corne Keyboard disconnected — waiting for reconnect…")
+# ── Input devices ─────────────────────────────────────────────────────────────
+def device_matches(device, wanted: str) -> bool:
+    capabilities = device.capabilities()
+    keys = capabilities.get(ecodes.EV_KEY, [])
+    if not keys and ecodes.EV_REL not in capabilities:
+        return False
+    if wanted.startswith('/'):
+        return os.path.realpath(wanted) == os.path.realpath(device.path)
+    name = device.name.lower()
+    is_zmk = (device.info.vendor, device.info.product) == ZMK_USB_ID or 'zmk' in name or 'corne' in name
+    if wanted == 'auto':
+        return is_zmk
+    if wanted == 'any':
+        return not is_zmk and all(k in keys for k in (ecodes.KEY_A, ecodes.KEY_Z, ecodes.KEY_SPACE))
+    return wanted.lower() in name
 
-# ── Mouse movement → simulated keydown/keyup ──────────────────────────────
-# EV_REL X/Y → 'MouseLeft'/'MouseRight'/'MouseUp'/'MouseDown' keydown events.
-# Each direction key auto-releases after MOVE_HOLD_MS with no new movement.
-_REL_TO_CODE = {
-    ecodes.REL_X: ('MouseLeft', 'MouseRight'),  # (negative, positive)
-    ecodes.REL_Y: ('MouseUp',   'MouseDown'),
-}
-MOVE_HOLD_MS = 0.120  # 120ms — auto-release if no further movement
-_move_keys: dict[str, asyncio.Task] = {}
 
-async def _expire_move_key(code: str):
-    await asyncio.sleep(MOVE_HOLD_MS)
-    _move_keys.pop(code, None)
-    await broadcast({'type': 'keyup', 'code': code})
+# ── OS keyboard layout ────────────────────────────────────────────────────────
+def os_layout_id(name: str) -> str:
+    """Name of the active XKB layout → legend set of the widget."""
+    name = name.lower()
+    return next((layout for layout in ('russian', 'colemak') if layout in name), 'qwerty')
 
-async def _handle_rel(rel_code: int, value: int):
-    pair = _REL_TO_CODE.get(rel_code)
-    if not pair:
-        # wheel or other axis — just switch layer
-        await broadcast({'type': 'mouse_move'})
-        return
-    code = pair[0] if value < 0 else pair[1]
-    if code not in _move_keys:
-        await broadcast({'type': 'keydown', 'code': code})
-    elif _move_keys[code]:
-        _move_keys[code].cancel()
-    _move_keys[code] = asyncio.create_task(_expire_move_key(code))
 
-async def read_mouse(dev: InputDevice):
-    print(f"[mou] {dev.path}  ({dev.name})")
-    try:
-        async for event in dev.async_read_loop():
-            if event.type == ecodes.EV_REL:
-                if event.value != 0:
-                    await _handle_rel(event.code, event.value)
-                continue
-            if event.type != ecodes.EV_KEY:
-                continue
-            web_code = MOUSE_TO_WEB.get(event.code)
-            if not web_code:
-                continue
-            key_event = categorize(event)
-            if key_event.keystate == key_event.key_down:
-                await broadcast({'type': 'keydown', 'code': web_code})
-            elif key_event.keystate == key_event.key_up:
-                await broadcast({'type': 'keyup', 'code': web_code})
-    except OSError:
-        print("[mou] Corne Mouse disconnected")
+def find_niri_socket() -> str | None:
+    path = os.environ.get('NIRI_SOCKET')
+    if path and os.path.exists(path):
+        return path
+    # a user service may start before the compositor exports its environment
+    return max(glob.glob(f'/run/user/{os.getuid()}/niri.*.sock'), key=os.path.getmtime, default=None)
 
-# ── Layout polling ────────────────────────────────────────────────────────────
-def _keymap_to_layout(keymap: str) -> str:
-    """Map Hyprland active_keymap name to widget layout id."""
-    km = keymap.lower()
-    if 'russian' in km:
-        return 'russian'
-    if 'colemak' in km:
-        return 'colemak'
-    return 'qwerty'
 
-def _find_hyprland_instance() -> str | None:
-    """Find the running Hyprland instance signature from the IPC socket directory.
-    Works even when HYPRLAND_INSTANCE_SIGNATURE is not in the process environment
-    (common for systemd user services that start before Hyprland exports env vars)."""
-    uid = os.getuid()
-    candidates = glob.glob(f'/run/user/{uid}/hypr/*')
-    for path in candidates:
-        if os.path.isdir(path) and (
-            os.path.exists(os.path.join(path, '.socket.sock')) or      # Hyprland ≥ 0.40
-            os.path.exists(os.path.join(path, '.hyprland.sock'))       # older Hyprland
-        ):
-            return os.path.basename(path)
+def find_hyprland_instance() -> str | None:
+    for path in glob.glob(f'/run/user/{os.getuid()}/hypr/*/.socket.sock'):
+        return os.path.basename(os.path.dirname(path))
     return None
 
-async def _get_current_layout() -> str | None:
-    """Query hyprctl devices for current active_keymap asynchronously.
-    Returns None when layout cannot be determined (avoids false 'qwerty' fallback).
-    ZMK keyboards always report 'English (US)' regardless of OS layout —
-    so we check at-translated (laptop built-in) first, then any other non-ZMK keyboard."""
-    sig = _find_hyprland_instance()
-    if not sig:
-        return None  # Hyprland not running yet
+
+async def niri_layouts(path: str):
+    """Yields the active layout name on every change (the stream `niri msg event-stream` prints)."""
+    reader, writer = await asyncio.open_unix_connection(path, limit=16 * 1024 * 1024)
     try:
-        proc = await asyncio.create_subprocess_exec(
-            'hyprctl', '-i', sig, 'devices', '-j',
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        try:
-            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=1.0)
-        except asyncio.TimeoutError:
-            proc.kill()
-            return None
-        data = json.loads(stdout)
-        at_translated = ''
-        fallback = ''
-        for kb in data.get('keyboards', []):
-            km = kb.get('active_keymap', '')
-            name = kb.get('name', '').lower()
-            if not km:
+        writer.write(b'"EventStream"\n')
+        await writer.drain()
+        names = []
+        async for line in reader:
+            if b'"KeyboardLayout' not in line:
                 continue
-            # Skip ZMK/Corne — they always report English (US)
-            if any(w in name for w in ('corne', 'zmk', 'vtwin')):
-                continue
-            if 'at-translated' in name:
-                at_translated = km
-            elif not fallback:
-                fallback = km
-        keymap = at_translated or fallback
-        if not keymap:
-            return None  # no non-ZMK keyboard found — don't override current layout
-        return _keymap_to_layout(keymap)
-    except Exception:
-        pass
-    return None  # on error, keep current layout
-
-async def poll_layout():
-    """Poll hyprctl every second for layout changes."""
-    global current_layout
-    initial = await _get_current_layout()
-    if initial is not None:
-        current_layout = initial
-    print(f"[lay] initial layout: {current_layout}")
-
-    while True:
-        try:
-            layout = await _get_current_layout()
-            if layout is not None and layout != current_layout:
-                current_layout = layout
-                print(f"[lay] layout changed → {layout}")
-                await broadcast({'type': 'layout', 'layout': layout})
-        except Exception as e:
-            print(f"[lay] ERROR: {e}")
-        await asyncio.sleep(1)
-
-# ── Main ──────────────────────────────────────────────────────────────────────
-async def keyboard_loop(path_hint=None):
-    """Read from ALL matching keyboards simultaneously. Handles reconnects."""
-    global active_kbd_name
-    tasks: dict[str, tuple] = {}  # path → (task, name)
-    while True:
-        devs = await _wait_for_keyboards(path_hint)
-        for dev in devs:
-            if dev.path not in tasks or tasks[dev.path][0].done():
-                active_kbd_name = dev.name
-                print(f"[kbd] connected: {dev.path}  ({dev.name})")
-                tasks[dev.path] = (asyncio.create_task(read_keyboard(dev)), dev.name)
-        for path in list(tasks):
-            if tasks[path][0].done():
-                del tasks[path]
-        if not tasks:
-            active_kbd_name = ''
-        await asyncio.sleep(3)
-
-async def wait_for_paired_mouse():
-    while True:
-        d = _scan_paired_mouse(active_kbd_name)
-        if d:
-            return d
-        await asyncio.sleep(3)
-
-async def mouse_loop():
-    """Continuously wait for paired mouse device and read it."""
-    while True:
-        dev = await wait_for_paired_mouse()
-        print(f"[mou] connected: {dev.path}  ({dev.name})")
-        await read_mouse(dev)
-
-async def main():
-    global ANY_MODE
-    args = sys.argv[1:]
-    ANY_MODE = '--any' in args
-    path = next((a for a in args if not a.startswith('--')), None)
-
-    mode = "ANY keyboard" if ANY_MODE else "Corne BLE"
-    print("─" * 50)
-    print(f"  Corne OBS widget bridge  ({mode})")
-    print(f"  WS : ws://localhost:8765")
-    print("─" * 50)
-
-    # Retry WebSocket binding if port is busy
-    max_retries = 3
-    for attempt in range(max_retries):
-        try:
-            async with websockets.serve(ws_handler, "localhost", 8765, reuse_port=True):
-                await asyncio.gather(
-                    keyboard_loop(path),
-                    mouse_loop(),
-                    poll_layout(),
-                )
-            break
-        except OSError as e:
-            if attempt < max_retries - 1:
-                print(f"[ws] Port 8765 busy (attempt {attempt+1}/{max_retries}) — retrying in 2s…")
-                await asyncio.sleep(2)
+            event = json.loads(line)
+            if changed := event.get('KeyboardLayoutsChanged'):
+                names = changed['keyboard_layouts']['names']
+                index = changed['keyboard_layouts']['current_idx']
+            elif switched := event.get('KeyboardLayoutSwitched'):
+                index = switched['idx']
             else:
-                print(f"[ws] FATAL: Could not bind port 8765 after {max_retries} attempts: {e}")
-                sys.exit(1)
+                continue
+            if index < len(names):
+                yield names[index]
+    finally:
+        writer.close()
 
-if __name__ == "__main__":
+
+async def hyprland_layout(instance: str) -> str | None:
+    """Hyprland tracks the layout per device and ZMK keyboards always report US, so ask the others."""
+    process = await asyncio.create_subprocess_exec(
+        'hyprctl', '-i', instance, 'devices', '-j',
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    output, _ = await process.communicate()
+    if process.returncode:
+        return None
+    keyboards = [k for k in json.loads(output)['keyboards'] if k.get('active_keymap')
+                 and not any(word in k['name'].lower() for word in ('corne', 'zmk', 'vtwin'))]
+    keyboards.sort(key=lambda k: 'at-translated' not in k['name'].lower())
+    return keyboards[0]['active_keymap'] if keyboards else None
+
+
+# ── Bridge ────────────────────────────────────────────────────────────────────
+class Bridge:
+    def __init__(self, config_path: Path, cache: Path = CACHE):
+        self.config_path = config_path
+        self.cache = cache
+        self.clients = set()
+        self.tracker: KeyTracker | None = None
+        self.device = 'auto'
+        self.error = ''
+        self.os_layout = 'qwerty'
+        self.theme: dict = {}
+        self._watched: dict[Path, tuple | None] = {}
+        self._configured_base = 0
+        self._linger: asyncio.TimerHandle | None = None
+        self._moving: dict[str, asyncio.TimerHandle] = {}
+
+    # ── Layout files ──────────────────────────────────────────────────────────
+    @staticmethod
+    def _signature(path: Path):
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        return stat.st_mtime_ns, stat.st_size, stat.st_ino
+
+    def load(self):
+        """Reads the configuration and the layout. On an error the previous layout stays."""
+        files, warnings = {self.config_path}, []
+        previous = set(self._watched)
+        try:
+            config = keymap.load_config(self.config_path)
+            layout = keymap.read_layout(config['keymap'], config['geometry'], config['labels'],
+                                        config['emits'], files, warnings)
+            if not 0 <= config['base_layer'] < len(layout['layers']):
+                raise LayoutError(f'{self.config_path.name}: base_layer {config["base_layer"]} does not exist')
+        except LayoutError as e:
+            files |= previous
+            self.error = str(e)
+            log(f'[map] ERROR: {e} (configuration: {self.config_path})')
+            if self.tracker:
+                log('[map] the previous layout stays active')
+            else:
+                self._load_cached()
+        else:
+            for warning in dict.fromkeys(warnings):
+                log(f'[map] {warning}')
+            self.error = ''
+            self.device = config['device']
+            # a base layer picked in the widget survives a reload, a new one in the file wins
+            base = config['base_layer']
+            if self.tracker and base == self._configured_base:
+                base = self.tracker.base
+            self._configured_base = config['base_layer']
+            self.tracker = KeyTracker(layout, base)
+            self._save_cached(layout)
+            log(f'[map] {config["keymap"].name}: {len(layout["layers"])} layers, {len(layout["keys"])} keys')
+        self._watched = {path: self._signature(path) for path in files}
+        self._cancel_timers()
+
+    def _save_cached(self, layout):
+        try:
+            self.cache.parent.mkdir(parents=True, exist_ok=True)
+            self.cache.write_text(json.dumps(layout, ensure_ascii=False), encoding='utf-8')
+        except OSError as e:
+            log(f'[map] cannot save the last good layout: {e}')
+
+    def _load_cached(self):
+        try:
+            self.tracker = KeyTracker(json.loads(self.cache.read_text(encoding='utf-8')))
+            log('[map] using the last good layout')
+        except (OSError, ValueError, KeyError):
+            log('[map] there is no earlier layout to fall back to')
+
+    async def watch_files(self):
+        while True:
+            await asyncio.sleep(RELOAD_S)
+            if any(self._signature(path) != old for path, old in self._watched.items()):
+                self.load()
+                self.send(*self.state())
+
+    # ── WebSocket ─────────────────────────────────────────────────────────────
+    def send(self, *messages: dict):
+        for message in messages:
+            broadcast(self.clients, json.dumps(message, ensure_ascii=False))
+
+    def state(self) -> list[dict]:
+        messages = [{'type': 'error', 'message': self.error}, {'type': 'layout', 'layout': self.os_layout}]
+        if t := self.tracker:
+            messages.insert(0, {
+                'type': 'keymap', 'keys': t.layout['keys'], 'layers': t.layout['layers'],
+                'combos': t.layout['combos'], 'stacks': t.stacks, 'holds': t.holds, 'base': t.base,
+            })
+        if self.theme:
+            messages.append({'type': 'UPDATE_THEME', 'theme': self.theme})
+        return messages
+
+    async def handle_client(self, websocket):
+        self.clients.add(websocket)
+        log(f'[ws] client connected ({len(self.clients)} total)')
+        try:
+            for message in self.state():
+                await websocket.send(json.dumps(message, ensure_ascii=False))
+            async for raw in websocket:
+                self._handle_message(raw, websocket)
+        except ConnectionClosed:
+            pass
+        finally:
+            self.clients.discard(websocket)
+            log(f'[ws] client disconnected ({len(self.clients)} remaining)')
+
+    def _handle_message(self, raw, sender):
+        try:
+            message = json.loads(raw)
+        except ValueError:
+            return
+        if not isinstance(message, dict):
+            return
+        if message.get('type') == 'UPDATE_THEME' and isinstance(message.get('theme'), dict):
+            self.theme = message['theme']
+            broadcast(self.clients - {sender}, json.dumps(message, ensure_ascii=False))
+        elif message.get('type') == 'set_base' and self.tracker:
+            layer = message.get('layer')
+            if type(layer) is int and 0 <= layer < len(self.tracker.layout['layers']):
+                self._cancel_timers()
+                self.tracker.set_base(layer)
+                self.send(self.state()[0])
+
+    # ── Key events ────────────────────────────────────────────────────────────
+    def report(self, pressed: list[str], released: list[str]):
+        if not self.tracker:
+            return
+        messages = self.tracker.report(pressed, released)
+        if not messages:
+            return
+        self.send(*messages)
+        if self._linger:
+            self._linger.cancel()
+            self._linger = None
+        if self.tracker.settled:
+            self._linger = asyncio.get_running_loop().call_later(LAYER_LINGER_S, self._settle)
+
+    def _settle(self):
+        self._linger = None
+        self.tracker.reset()
+        self.send({'type': 'reset'})
+
+    def _move(self, name: str):
+        """Pointer motion has no release event: every direction is a key held until a pause."""
+        if timer := self._moving.get(name):
+            timer.cancel()
+        else:
+            self.report([name], [])
+        self._moving[name] = asyncio.get_running_loop().call_later(MOVE_HOLD_S, self._stop_moving, name)
+
+    def _stop_moving(self, name):
+        del self._moving[name]
+        self.report([], [name])
+
+    def _cancel_timers(self):
+        for timer in (self._linger, *self._moving.values()):
+            if timer:
+                timer.cancel()
+        self._linger = None
+        self._moving.clear()
+
+    def release_all(self):
+        self._cancel_timers()
+        if self.tracker:
+            self.tracker.reset()
+            self.send({'type': 'reset'})
+
+    async def read_device(self, device):
+        """Groups events into HID reports: the kernel ends each one with SYN_REPORT."""
+        pressed, released = [], []
+        try:
+            async for event in device.async_read_loop():
+                if event.type == ecodes.EV_KEY:
+                    if name := KEY_NAMES.get(event.code):
+                        if event.value == 1:
+                            pressed.append(name)
+                        elif event.value == 0:
+                            released.append(name)
+                elif event.type == ecodes.EV_REL:
+                    if event.value and (name := REL_NAMES.get(event.code)):
+                        self._move(name + ('+' if event.value > 0 else '-'))
+                elif event.type == ecodes.EV_SYN:
+                    if event.code == ecodes.SYN_DROPPED:
+                        self.release_all()
+                    elif pressed or released:
+                        self.report(pressed, released)
+                    pressed, released = [], []
+        except OSError:
+            pass
+        finally:
+            device.close()
+            self.release_all()
+
+    async def read_devices(self):
+        """Reads every matching device at once and picks up reconnected ones."""
+        readers: dict[tuple, asyncio.Task] = {}  # (path, inode) → reader
+        ignored: set[tuple] = set()
+        wanted, waiting = None, False
+        while True:
+            if wanted != self.device:
+                for reader in readers.values():
+                    reader.cancel()
+                readers.clear()
+                ignored.clear()
+                wanted = self.device
+            readers = {key: task for key, task in readers.items() if not task.done()}
+            present = set()
+            for path in evdev.list_devices():
+                try:
+                    key = (path, os.stat(path).st_ino)
+                    present.add(key)
+                    if key in readers or key in ignored:
+                        continue
+                    device = evdev.InputDevice(path)
+                    if device_matches(device, wanted):
+                        log(f'[dev] connected: {path}  ({device.name})')
+                        readers[key] = asyncio.create_task(self.read_device(device))
+                    else:
+                        device.close()
+                        ignored.add(key)
+                except OSError:
+                    continue  # unplugged while being examined
+            ignored &= present
+            if not readers and not waiting:
+                log(f'[dev] no keyboard matches device = "{wanted}", waiting')
+            waiting = not readers
+            await asyncio.sleep(RESCAN_S)
+
+    # ── OS layout ─────────────────────────────────────────────────────────────
+    def set_os_layout(self, name: str):
+        layout = os_layout_id(name)
+        if layout != self.os_layout:
+            self.os_layout = layout
+            log(f'[lay] {layout}')
+            self.send({'type': 'layout', 'layout': layout})
+
+    async def follow_os_layout(self):
+        while True:
+            try:
+                if path := find_niri_socket():
+                    async for name in niri_layouts(path):
+                        self.set_os_layout(name)
+                elif instance := find_hyprland_instance():
+                    if name := await hyprland_layout(instance):
+                        self.set_os_layout(name)
+            except (OSError, ValueError, KeyError) as e:
+                log(f'[lay] cannot read the OS layout: {e!r}')
+                await asyncio.sleep(RESCAN_S)
+            await asyncio.sleep(1)
+
+    async def run(self):
+        self.load()
+        async with serve(self.handle_client, HOST, PORT, origins=ORIGINS):
+            log(f'[ws] listening on ws://{HOST}:{PORT}')
+            await asyncio.gather(self.read_devices(), self.watch_files(), self.follow_os_layout())
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Keyboard widget bridge')
+    parser.add_argument('--config', type=Path, default=Path(__file__).with_name('config.toml'))
+    args = parser.parse_args()
     try:
-        asyncio.run(main())
+        asyncio.run(Bridge(args.config.absolute()).run())
     except KeyboardInterrupt:
-        print("\nStopped.")
-    except PermissionError:
-        print("\nERROR: No permission — run: sudo usermod -a -G input $USER")
+        pass
+    except OSError as e:
+        sys.exit(f'[ws] cannot listen on {HOST}:{PORT}: {e.strerror}')
+
+
+if __name__ == '__main__':
+    main()

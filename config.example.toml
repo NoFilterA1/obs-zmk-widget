@@ -1,0 +1,30 @@
+# Settings of the keyboard widget. install.sh copies this file to config.toml.
+# The bridge notices changes in this file and in the layout files, no restart is needed.
+# Relative paths start from the directory of this file, "~" is allowed.
+
+# ZMK keymap: layers and legends. Point it at your zmk-config to keep a single copy.
+# Files it includes are looked up next to it, in dts/ and in include/.
+keymap = "layouts/corne.keymap"
+
+# Key positions: a file with a "zmk,physical-layout" node. ZMK has them in app/dts/layouts.
+# Remove the line if the keymap itself contains such a node.
+geometry = "layouts/corne-6col.dtsi"
+
+# "auto"               every ZMK keyboard, USB and Bluetooth
+# "any"                every other keyboard
+# "/dev/input/event5"  one device
+# "part of the name"   devices whose name contains the text
+device = "auto"
+
+# Number of the layer the keyboard rests on. Clicking a layer in the widget changes it until a restart.
+base_layer = 0
+
+# Replacement legends: by behavior, by behavior with parameters, by layer node name.
+[labels]
+# default_layer = "BASE"
+# "&my_macro" = "MAIL"
+# "&bt BT_SEL 0" = "PC"
+
+# Key sent by a behavior written in C, which the keymap does not reveal.
+[emits]
+# "&my_shift" = "LSHIFT"
