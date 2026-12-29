@@ -42,7 +42,7 @@ To the bridge: `UPDATE_THEME` with `theme`, and `set_base` with `layer`.
 
 - Key presses go to connected widgets only. They are not logged or stored.
 - The bridge listens on 127.0.0.1, it cannot be reached from the network.
-- Any web site open in a browser can try to connect to a local port. The bridge refuses connections whose `Origin` is not its own page or a local file, and requests with a foreign `Host`.
+- Any web site open in a browser can try to connect to a local port. The bridge refuses connections whose `Origin` is not its own page or a local file in OBS, and requests with a foreign `Host`.
 - Programs running on the same computer can connect. The bridge does not protect from them.
 
 ## What the installer changes

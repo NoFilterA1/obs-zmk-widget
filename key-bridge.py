@@ -26,8 +26,9 @@ from keymap import LayoutError
 from tracker import KeyTracker
 
 HOST, PORT = '127.0.0.1', 8765
-# Pages opened from disk (Chromium, OBS) and programs without an Origin header. Apart from these only
-# the pages served here may connect, otherwise any web site open in a browser could read the keystrokes.
+# Pages opened from disk in OBS and programs without an Origin header. Apart from these only the pages
+# served here may connect, otherwise any web site open in a browser could read the keystrokes. Browsers
+# send "null" for a page opened from disk, but a web site can send it too, from a sandboxed frame.
 LOCAL_ORIGINS = ('file://', 'http://absolute', 'https://absolute', None)
 
 ROOT = Path(__file__).resolve().parent

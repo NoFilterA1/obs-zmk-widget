@@ -16,7 +16,7 @@ A working bridge prints something like this:
 
 ## The widget is empty in OBS, but works in a browser
 
-Open <http://127.0.0.1:8765/> in a browser. If the keyboard is there and the source in OBS shows nothing at all, not even the dot, OBS fails to draw browser sources with hardware acceleration. This happens on some Linux systems, and when OBS is started with `--disable-gpu`.
+Open <http://127.0.0.1:8765/> in a browser. If the keyboard is there and the source in OBS shows nothing at all, not even the dot, OBS fails to draw browser sources with hardware acceleration. This happens on some Linux systems, and when OBS is started with `--disable-gpu`. Entering the address instead of the local file does not help.
 
 Turn off **Settings → Advanced → Enable Browser Source Hardware Acceleration** and restart OBS.
 
@@ -24,7 +24,7 @@ If the source has no frame in the preview either, check that it and its group ar
 
 ## The dot in the widget is red
 
-The bridge is not running.
+If you opened `obs-widget.html` in a browser, open <http://127.0.0.1:8765/> instead: the file works only in OBS. Otherwise the bridge is not running.
 
 ```bash
 systemctl --user status zmk-bridge
@@ -71,7 +71,7 @@ The keyboard does not report its layer, the widget [guesses it](../README.md#wha
 
 ## The theme editor does not connect
 
-Open it at <http://127.0.0.1:8765/editor>. Opened as a file it works only in Chromium-based browsers.
+Open it at <http://127.0.0.1:8765/editor>. Opened as a file it cannot connect.
 
 ## evdev fails to install
 

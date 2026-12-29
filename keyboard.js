@@ -209,6 +209,11 @@ class BridgeClient {
     this.socket.onclose = () => {
       this.on.status(false);
       this.view.reset();
+      // Browsers hide the origin of a page opened from disk, so the bridge refuses it. OBS does not.
+      if (location.protocol === 'file:' && !window.obsstudio) {
+        const page = location.pathname.endsWith('theme-editor.html') ? 'editor' : '';
+        this.on.error(`In a browser open http://127.0.0.1:8765/${page} instead of the file`);
+      }
       setTimeout(() => this._connect(), 2000);
     };
     this.socket.onmessage = ({ data }) => this._receive(JSON.parse(data));
