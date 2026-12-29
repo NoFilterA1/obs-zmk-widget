@@ -14,6 +14,14 @@ A working bridge prints something like this:
 [dev] connected: /dev/input/event5  (Corne Keyboard)
 ```
 
+## The widget is empty in OBS, but works in a browser
+
+Open <http://127.0.0.1:8765/> in a browser. If the keyboard is there and the source in OBS shows nothing at all, not even the dot, OBS fails to draw browser sources with hardware acceleration. This happens on some Linux systems, and when OBS is started with `--disable-gpu`.
+
+Turn off **Settings → Advanced → Enable Browser Source Hardware Acceleration** and restart OBS.
+
+If the source has no frame in the preview either, check that it and its group are not hidden in the list of sources.
+
 ## The dot in the widget is red
 
 The bridge is not running.
