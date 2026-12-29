@@ -17,6 +17,7 @@ KEY fields (all but `t` and `k` are optional):
 """
 
 import io
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -28,8 +29,13 @@ class LayoutError(Exception):
     """The configuration, keymap or geometry cannot be used. The message is shown to the user."""
 
 
+# Geometries of the boards ZMK supports, written by tools/update_layouts.py.
+BUNDLED_LAYOUTS = Path(__file__).with_name('layouts') / 'zmk.json'
+
+
 # ── Key names ────────────────────────────────────────────────────────────────
 # evdev name, legend, ZMK names [| shifted legend, ZMK names of the shifted symbol]
+# The evdev names follow drivers/hid/hid-input.c of the Linux kernel.
 _KEY_TABLE = """
 KEY_1 1 NUMBER_1 N1 NUM_1 | ! EXCLAMATION EXCL BANG
 KEY_2 2 NUMBER_2 N2 NUM_2 | @ AT_SIGN AT ATSN
@@ -46,6 +52,7 @@ KEY_EQUAL = EQUAL EQL | + PLUS
 KEY_LEFTBRACE [ LEFT_BRACKET LBKT | { LEFT_BRACE LBRC LCUR
 KEY_RIGHTBRACE ] RIGHT_BRACKET RBKT | } RIGHT_BRACE RBRC RCUR
 KEY_BACKSLASH \\ BACKSLASH BSLH NON_US_HASH NUHS | | PIPE
+KEY_BACKSLASH # | ~ TILDE2
 KEY_SEMICOLON ; SEMICOLON SEMI SCLN | : COLON COLN
 KEY_APOSTROPHE ' SINGLE_QUOTE SQT APOSTROPHE APOS QUOT | " DOUBLE_QUOTES DQT
 KEY_GRAVE ` GRAVE GRAV | ~ TILDE TILD
@@ -106,7 +113,156 @@ KEY_HOMEPAGE WWW C_AC_HOME
 KEY_BACK BACK C_AC_BACK
 KEY_FORWARD FWD C_AC_FORWARD
 KEY_SEARCH FIND C_AC_SEARCH
-KEY_REFRESH RFSH C_AC_REFRESH
+KEY_REFRESH RFSH C_AC_REFRESH K_REFRESH
+KEY_CALC CALC K_CALCULATOR K_CALC
+KEY_BACK BACK K_BACK
+KEY_FORWARD FWD K_FORWARD
+KEY_WWW WWW C_AL_WWW C_MEDIA_WWW K_WWW
+KEY_POWER PWR C_POWER C_PWR K_POWER K_PWR
+KEY_RESTART RSET C_RESET
+KEY_SLEEP SLP C_SLEEP C_SLEEP_MODE K_SLEEP
+KEY_COFFEE LOCK C_AL_LOCK C_AL_SCREENSAVER C_AL_COFFEE K_LOCK K_SCREENSAVER K_COFFEE
+KEY_SCREENSAVER SAVER C_AL_SCREEN_SAVER
+KEY_LOGOFF LOGOFF C_AL_LOGOFF
+KEY_UNDO UNDO C_AC_UNDO K_UNDO UNDO
+KEY_REDO REDO C_AC_REDO
+KEY_AGAIN REDO K_AGAIN K_REDO
+KEY_CUT CUT C_AC_CUT K_CUT CUT
+KEY_COPY COPY C_AC_COPY K_COPY COPY
+KEY_PASTE PASTE C_AC_PASTE K_PASTE PSTE
+KEY_FIND FIND C_AC_FIND K_FIND K_FIND2
+KEY_STOP STOP C_AC_STOP K_STOP K_STOP3
+KEY_HELP HELP C_HELP C_AL_HELP K_HELP
+KEY_OPEN OPEN C_AC_OPEN K_EXECUTE K_EXEC
+KEY_PROPS PROPS C_AC_PROPERTIES C_AC_PROPS K_MENU
+KEY_FRONT SEL K_SELECT
+KEY_DELETE CLR CLEAR
+KEY_DELETE DEL C_AC_DEL
+KEY_INSERT INS C_AC_INSERT C_AC_INS
+KEY_NEW NEW C_AC_NEW
+KEY_CLOSE CLOSE C_AC_CLOSE
+KEY_EXIT EXIT C_AC_EXIT C_QUIT
+KEY_SAVE SAVE C_AC_SAVE
+KEY_PRINT PRINT C_AC_PRINT
+KEY_EDIT EDIT C_AC_EDIT K_EDIT
+KEY_CANCEL CANCEL C_AC_CANCEL
+KEY_GOTO GOTO C_AC_GOTO
+KEY_BOOKMARKS FAV C_AC_BOOKMARKS C_AC_FAVORITES C_AC_FAVOURITES
+KEY_ZOOMIN ZOOM+ C_AC_ZOOM_IN
+KEY_ZOOMOUT ZOOM− C_AC_ZOOM_OUT
+KEY_ZOOMRESET ZOOM C_AC_ZOOM
+KEY_FULL_SCREEN FULL C_AC_VIEW_TOGGLE
+KEY_SCROLLUP SL↑ C_AC_SCROLL_UP K_SCROLL_UP
+KEY_SCROLLDOWN SL↓ C_AC_SCROLL_DOWN K_SCROLL_DOWN
+KEY_REPLY REPLY C_AC_REPLY
+KEY_FORWARDMAIL FWD C_AC_FORWARD_MAIL
+KEY_SEND SEND C_AC_SEND
+KEY_SCALE WINS C_AC_DESKTOP_SHOW_ALL_WINDOWS
+KEY_ALL_APPLICATIONS APPS C_AC_DESKTOP_SHOW_ALL_APPLICATIONS
+KEY_KBD_LAYOUT_NEXT GLOBE C_AC_NEXT_KEYBOARD_LAYOUT_SELECT GLOBE
+KEY_PLAY ▶ C_PLAY
+KEY_PAUSE ⏸ C_PAUSE
+KEY_RECORD ⏺ C_RECORD C_REC
+KEY_STOPCD ⏹ K_STOP2
+KEY_EJECTCD ⏏ K_EJECT
+KEY_SHUFFLE SHUF C_RANDOM_PLAY C_SHUFFLE
+KEY_MEDIA_REPEAT LOOP C_REPEAT
+KEY_SLOW SLOW C_SLOW C_SLOW2 C_SLOW_TRACKING
+KEY_BASSBOOST BASS C_BASS_BOOST
+KEY_VOICECOMMAND VOICE C_VOICE_COMMAND
+KEY_MUTE MUTE K_MUTE2
+KEY_VOLUMEUP V+ K_VOLUME_UP2 K_VOL_UP2
+KEY_VOLUMEDOWN V− K_VOLUME_DOWN2 K_VOL_DN2
+KEY_BRIGHTNESS_TOGGLE BRI C_BACKLIGHT_TOGGLE C_BKLT_TOG
+KEY_BRIGHTNESS_MIN BRI↓ C_BRIGHTNESS_MINIMUM C_BRI_MIN
+KEY_BRIGHTNESS_MAX BRI↑ C_BRIGHTNESS_MAXIMUM C_BRI_MAX
+KEY_BRIGHTNESS_AUTO AUTO C_BRIGHTNESS_AUTO C_BRI_AUTO
+KEY_CHANNELUP CH+ C_CHANNEL_INC C_CHAN_INC
+KEY_CHANNELDOWN CH− C_CHANNEL_DEC C_CHAN_DEC
+KEY_LAST LAST C_RECALL_LAST C_CHAN_LAST
+KEY_VIDEO_NEXT MODE C_MEDIA_STEP C_MODE_STEP
+KEY_ASPECT_RATIO ASPECT C_ASPECT
+KEY_SUBTITLE SUBS C_CAPTIONS C_SUBTITLES
+KEY_CAMERA SNAP C_SNAPSHOT
+KEY_INFO INFO C_DATA_ON_SCREEN C_AL_OEM_FEATURES C_AL_TIPS C_AL_TUTORIAL
+KEY_RED RED C_RED_BUTTON C_RED
+KEY_GREEN GREEN C_GREEN_BUTTON C_GREEN
+KEY_BLUE BLUE C_BLUE_BUTTON C_BLUE
+KEY_YELLOW YELLOW C_YELLOW_BUTTON C_YELLOW
+KEY_MENU MENU C_MENU
+KEY_SELECT SEL C_MENU_PICK C_MENU_SELECT
+KEY_UP ↑ C_MENU_UP
+KEY_DOWN ↓ C_MENU_DOWN
+KEY_LEFT ← C_MENU_LEFT
+KEY_RIGHT → C_MENU_RIGHT
+KEY_ESC ESC C_MENU_ESCAPE C_MENU_ESC
+KEY_KPPLUS + C_MENU_INCREASE C_MENU_INC
+KEY_KPMINUS - C_MENU_DECREASE C_MENU_DEC
+KEY_PC PC C_MEDIA_COMPUTER
+KEY_TV TV C_MEDIA_TV
+KEY_TV2 CABLE C_MEDIA_CABLE
+KEY_SAT SAT C_MEDIA_SATELLITE
+KEY_DVD DVD C_MEDIA_DVD
+KEY_CD CD C_MEDIA_CD
+KEY_VCR VCR C_MEDIA_VCR
+KEY_VCR2 VCR+ C_MEDIA_VCR_PLUS
+KEY_TAPE TAPE C_MEDIA_TAPE
+KEY_TUNER TUNER C_MEDIA_TUNER
+KEY_PVR HOME C_MEDIA_HOME
+KEY_PHONE PHONE C_MEDIA_PHONE
+KEY_VIDEOPHONE VPHONE C_MEDIA_VIDEOPHONE
+KEY_PROGRAM GUIDE C_MEDIA_GUIDE
+KEY_GAMES GAMES C_MEDIA_GAMES
+KEY_MEMO MSGS C_MEDIA_MESSAGES
+KEY_CONFIG MEDIA C_AL_CCC
+KEY_WORDPROCESSOR WORD C_AL_WORD
+KEY_EDITOR TEXT C_AL_TEXT_EDITOR
+KEY_SPREADSHEET SHEET C_AL_SPREADSHEET C_AL_SHEET
+KEY_GRAPHICSEDITOR PAINT C_AL_GRAPHICS_EDITOR
+KEY_PRESENTATION SLIDES C_AL_PRESENTATION
+KEY_DATABASE DB C_AL_DATABASE C_AL_DB
+KEY_MAIL MAIL C_AL_EMAIL C_AL_MAIL
+KEY_NEWS NEWS C_AL_NEWS
+KEY_VOICEMAIL VMAIL C_AL_VOICEMAIL
+KEY_ADDRESSBOOK PEOPLE C_AL_CONTACTS C_AL_ADDRESS_BOOK
+KEY_CALENDAR CAL C_AL_CALENDAR C_AL_CAL
+KEY_TASKMANAGER TASKS C_AL_TASK_MANAGER
+KEY_JOURNAL LOG C_AL_JOURNAL
+KEY_FINANCE MONEY C_AL_FINANCE
+KEY_PLAYER PLAYER C_AL_AV_CAPTURE_PLAYBACK
+KEY_FILE FILES C_AL_MY_COMPUTER C_AL_FILE_BROWSER C_AL_FILES
+KEY_CHAT CHAT C_AL_NETWORK_CHAT C_AL_CHAT
+KEY_MESSENGER IM C_AL_INSTANT_MESSAGING C_AL_IM
+KEY_CONTROLPANEL SETUP C_AL_CONTROL_PANEL
+KEY_APPSELECT TASK C_AL_SELECT_TASK
+KEY_NEXT TASK→ C_AL_NEXT_TASK
+KEY_PREVIOUS TASK← C_AL_PREVIOUS_TASK C_AL_PREV_TASK
+KEY_DOCUMENTS DOCS C_AL_DOCUMENTS C_AL_DOCS
+KEY_SPELLCHECK SPELL C_AL_SPELLCHECK C_AL_SPELL
+KEY_KEYBOARD KBD C_AL_KEYBOARD_LAYOUT
+KEY_IMAGES IMAGES C_AL_IMAGE_BROWSER C_AL_IMAGES
+KEY_AUDIO MUSIC C_AL_AUDIO_BROWSER C_AL_AUDIO C_AL_MUSIC
+KEY_VIDEO MOVIES C_AL_MOVIE_BROWSER C_AL_MOVIES
+KEY_KBDINPUTASSIST_PREV KBIA← C_KEYBOARD_INPUT_ASSIST_PREVIOUS C_KBIA_PREV
+KEY_KBDINPUTASSIST_NEXT KBIA→ C_KEYBOARD_INPUT_ASSIST_NEXT C_KBIA_NEXT
+KEY_KBDINPUTASSIST_PREVGROUP KBIA⇤ C_KEYBOARD_INPUT_ASSIST_PREVIOUS_GROUP C_KBIA_PREV_GRP
+KEY_KBDINPUTASSIST_NEXTGROUP KBIA⇥ C_KEYBOARD_INPUT_ASSIST_NEXT_GROUP C_KBIA_NEXT_GRP
+KEY_KBDINPUTASSIST_ACCEPT KBIA✓ C_KEYBOARD_INPUT_ASSIST_ACCEPT C_KBIA_ACCEPT
+KEY_KBDINPUTASSIST_CANCEL KBIA✗ C_KEYBOARD_INPUT_ASSIST_CANCEL C_KBIA_CANCEL
+KEY_RO RO INTERNATIONAL_1 INT1 INT_RO
+KEY_KATAKANAHIRAGANA かな INTERNATIONAL_2 INT2 INT_KATAKANAHIRAGANA INT_KANA
+KEY_YEN ¥ INTERNATIONAL_3 INT3 INT_YEN
+KEY_HENKAN 変換 INTERNATIONAL_4 INT4 INT_HENKAN
+KEY_MUHENKAN 無変換 INTERNATIONAL_5 INT5 INT_MUHENKAN
+KEY_KPJPCOMMA , INTERNATIONAL_6 INT6 INT_KPJPCOMMA
+KEY_HANGEUL 한/영 LANGUAGE_1 LANG1 LANG_HANGEUL
+KEY_HANJA 한자 LANGUAGE_2 LANG2 LANG_HANJA
+KEY_KATAKANA カナ LANGUAGE_3 LANG3 LANG_KATAKANA
+KEY_HIRAGANA ひら LANGUAGE_4 LANG4 LANG_HIRAGANA
+KEY_ZENKAKUHANKAKU 半角 LANGUAGE_5 LANG5 LANG_ZENKAKUHANKAKU
+KEY_KPCOMMA , KP_COMMA
+KEY_KPLEFTPAREN ( KP_LEFT_PARENTHESIS KP_LPAR
+KEY_KPRIGHTPAREN ) KP_RIGHT_PARENTHESIS KP_RPAR
 """
 
 KEYS: dict[str, tuple[str, str, str]] = {}  # ZMK name → (modifiers, evdev name, legend)
@@ -122,7 +278,7 @@ def _build_key_table():
             KEYS[name] = ('', code, legend)
         if shifted:
             legend, *names = shifted.split()
-            _SHIFTED[code] = legend
+            _SHIFTED.setdefault(code, legend)
             for name in names:
                 KEYS[name] = ('S', code, legend)
     for char in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ':
@@ -181,6 +337,13 @@ def _os_legends(mods: str, code: str, us_legend: str) -> dict[str, str]:
 
 
 # ── Devicetree subset ────────────────────────────────────────────────────────
+# ZMK_MACRO, ZMK_MACRO1 and ZMK_MACRO2 from ZMK's own dts/behaviors/macros.dtsi
+_ZMK_MACROS = [
+    f'ZMK_MACRO{suffix}(name,...) name: name {{ compatible = "zmk,behavior-macro{kind}"; __VA_ARGS__ }};'
+    for suffix, kind in (('', ''), ('1', '-one-param'), ('2', '-two-param'))
+]
+
+
 class _Preprocessor(Preprocessor):
     """C preprocessor that keeps ZMK names symbolic: headers it cannot find are skipped."""
 
@@ -189,6 +352,8 @@ class _Preprocessor(Preprocessor):
         self.missing: list[str] = []
         self.files = files
         self.line_directive = '#line'
+        for macro in _ZMK_MACROS:
+            self.define(macro)
         for directory in (path.parent, path.parent / 'dts', path.parent / 'include'):
             self.add_path(str(directory))
 
@@ -198,9 +363,13 @@ class _Preprocessor(Preprocessor):
         raise OutputDirective(Action.IgnoreAndRemove)
 
     def on_file_open(self, is_system_include, includepath):
-        file = open(includepath, encoding='utf-8')
-        self.files.add(Path(includepath).resolve())
-        return file
+        path = Path(includepath)
+        try:
+            source = path.read_text(encoding='utf-8')  # on an OSError pcpp tries the next directory
+        except UnicodeDecodeError:
+            raise LayoutError(f'{path.name}: not a UTF-8 text file') from None
+        self.files.add(path.resolve())
+        return io.StringIO(source)
 
     def on_error(self, file, line, msg):
         raise LayoutError(f'{Path(file).name}:{line}: {msg}')
@@ -441,7 +610,7 @@ class _Legends:
         if kind == 'macro' or kind.startswith('macro-'):
             return {'t': title, 'k': 'other'}
         if kind == 'hold-tap' and len(inner) == 2 and len(params) == 2:
-            hold, tap = ([b[0], p] if len(b) == 1 else b for b, p in zip(inner, params))
+            hold, tap = ([b[0], p] if len(b) == 1 else b for b, p in zip(inner, params, strict=True))
             return self._hold_tap(self.key(hold, depth + 1), self.key(tap, depth + 1))
         if kind == 'sticky-key' and inner:
             return self.key(inner[0] + params, depth + 1)
@@ -521,10 +690,7 @@ class _Legends:
             if not inner:
                 return None
             mods, code, legend = inner
-            if m[1] == 'S' and not mods and code in _SHIFTED:
-                legend = _SHIFTED[code]
-            else:
-                legend = f'{m[1]}+{legend}'
+            legend = _SHIFTED[code] if m[1] == 'S' and not mods and code in _SHIFTED else f'{m[1]}+{legend}'
             return ''.join(sorted(set(mods + m[1]))), code, legend
         while param.startswith('(') and param.endswith(')'):
             param = param[1:-1]
@@ -533,8 +699,8 @@ class _Legends:
     def _keycode(self, param):
         resolved = self._resolve(param)
         if not resolved:
-            self.warnings.append(f'unknown key code "{param}": shown as is, will not light up')
-            return {'t': param, 'k': 'other'}
+            self.warnings.append(f'unknown key code "{param}": it will not light up')
+            return {'t': re.sub(r'^(C_AL|C_AC|C|K)_', '', param).replace('_', ' '), 'k': 'other'}
         mods, code, legend = resolved
         key = {'t': legend, 'k': 'key', 'e': [[mods, code]]}
         if alt := _os_legends(mods, code, legend):
@@ -547,20 +713,58 @@ def _find(tree: _Tree, compatible: str) -> _Node | None:
     return next((n for n in tree.root.walk() if n.string('compatible') == compatible), None)
 
 
-def _read_geometry(tree: _Tree, name: str) -> list[dict]:
-    node = _find(tree, 'zmk,physical-layout')
-    if not node:
-        raise LayoutError(f'{name}: no node with compatible = "zmk,physical-layout"')
-    keys = []
-    for binding in _bindings(node.props.get('keys', [])):
-        try:
-            w, h, x, y, r, rx, ry = (int(cell.strip('()')) / 100 for cell in binding[1:])
-        except ValueError:
-            raise LayoutError(f'{name}: key {len(keys)} must be "&key_physical_attrs w h x y rot rx ry"') from None
-        keys.append({'x': x, 'y': y, 'w': w, 'h': h, 'r': r, 'rx': rx, 'ry': ry})
-    if not keys:
-        raise LayoutError(f'{name}: the physical layout has no keys')
-    return keys
+def read_physical_layouts(path: Path) -> dict[str, list[list[int]]]:
+    """Every physical layout in a devicetree file: name → [[w, h, x, y, rot, rx, ry], ...]."""
+    return _physical_layouts(_Tree(path, set()))
+
+
+def _physical_layouts(tree: _Tree) -> dict[str, list[list[int]]]:
+    layouts = {}
+    for node in tree.root.walk():
+        if node.string('compatible') != 'zmk,physical-layout':
+            continue
+        keys = []
+        for binding in _bindings(node.props.get('keys', [])):
+            try:
+                w, h, x, y, r, rx, ry = (int(cell.strip('()')) for cell in binding[1:])
+            except ValueError:
+                raise LayoutError(f'{node.where}: key {len(keys)} must be '
+                                  '"&key_physical_attrs w h x y rot rx ry"') from None
+            keys.append([w, h, x, y, r, rx, ry])
+        if keys:
+            layouts[node.string('display-name') or node.name] = keys
+    return layouts
+
+
+def _choose_geometry(tree: _Tree, keymap: Path, geometry: Path | str | None, count: int,
+                     files: set[Path]) -> list[list[int]]:
+    """Geometry with `count` keys: from a file, by its bundled name, or found by the keymap name."""
+    if isinstance(geometry, Path) or (geometry is None and _find(tree, 'zmk,physical-layout')):
+        source = geometry or keymap
+        if geometry:
+            files.add(geometry)
+            tree = _Tree(geometry, files)
+        layouts = _physical_layouts(tree)
+        if not layouts:
+            raise LayoutError(f'{source.name}: no node with compatible = "zmk,physical-layout" and keys')
+        # a file may describe several variants of a keyboard; a wrong count is reported with the layer
+        return next((keys for keys in layouts.values() if len(keys) == count), next(iter(layouts.values())))
+
+    bundled = json.loads(BUNDLED_LAYOUTS.read_text(encoding='utf-8'))
+    if geometry:
+        if geometry not in bundled:
+            raise LayoutError(f'there is no bundled geometry "{geometry}", see layouts/README.md')
+        return bundled[geometry]['keys']
+    fitting = {name: layout for name, layout in bundled.items() if len(layout['keys']) == count}
+    own = [name for name, layout in fitting.items() if keymap.stem in layout['boards']]
+    if len(own) == 1:
+        return fitting[own[0]]['keys']
+    names = ', '.join(f'"{name}"' for name in own or fitting)
+    if own:
+        raise LayoutError(f'{keymap.name} fits several geometries, set "geometry" to one of: {names}')
+    hint = f' or to a bundled one with {count} keys: {names}' if names else ''
+    raise LayoutError(f'no bundled geometry is known for {keymap.name}, set "geometry" to a file '
+                      f'(see layouts/README.md){hint}')
 
 
 def _layer_name(node: _Node, labels: dict) -> str:
@@ -570,28 +774,28 @@ def _layer_name(node: _Node, labels: dict) -> str:
     return re.sub(r'[ _-]layer$', '', name, flags=re.I).replace('_', ' ').upper()
 
 
-def read_layout(keymap: Path, geometry: Path | None, labels: dict, emits: dict,
+def read_layout(keymap: Path, geometry: Path | str | None, labels: dict, emits: dict,
                 files: set[Path], warnings: list[str]) -> dict:
-    """Parses the files. `files` collects every file read, `warnings` what was skipped."""
+    """Parses the files. `files` collects every file read, `warnings` what was skipped.
+
+    `geometry` is a file, the name of a bundled geometry, or None to find a suitable one.
+    """
     files.add(keymap)
     tree = _Tree(keymap, files)
     warnings += [f'{keymap.name}: include "{name}" not found, skipped' for name in tree.missing]
-    if geometry:
-        files.add(geometry)
-        keys = _read_geometry(_Tree(geometry, files), geometry.name)
-    else:
-        keys = _read_geometry(tree, keymap.name)
-
     node = _find(tree, 'zmk,keymap')
     if not node:
         raise LayoutError(f'{keymap.name}: no node with compatible = "zmk,keymap"')
     layer_nodes = [n for n in node.children.values() if 'bindings' in n.props]
     if not layer_nodes:
         raise LayoutError(f'{keymap.name}: the keymap has no layers')
+    count = len(_bindings(layer_nodes[0].props['bindings']))
+    keys = [{'x': x / 100, 'y': y / 100, 'w': w / 100, 'h': h / 100, 'r': r / 100, 'rx': rx / 100, 'ry': ry / 100}
+            for w, h, x, y, r, rx, ry in _choose_geometry(tree, keymap, geometry, count, files)]
 
     legends = _Legends(tree, [_layer_name(n, labels) for n in layer_nodes], labels, emits, warnings)
     layers = []
-    for n, name in zip(layer_nodes, legends.layer_names):
+    for n, name in zip(layer_nodes, legends.layer_names, strict=True):
         try:
             layer_keys = [legends.key(b) for b in _bindings(n.props['bindings'])]
         except LayoutError as e:
@@ -638,15 +842,21 @@ def load_config(path: Path) -> dict:
     for table in ('labels', 'emits'):
         if not all(isinstance(value, str) for value in config.get(table, {}).values()):
             raise LayoutError(f'{path.name}: values in [{table}] must be strings')
-    if 'keymap' not in config:
+    if not config.get('keymap'):
         raise LayoutError(f'{path.name}: "keymap" is not set')
 
-    def resolve(name):
-        return path.parent / Path(config[name]).expanduser() if config.get(name) else None
+    def resolve(value):
+        try:
+            return path.parent / Path(value).expanduser()
+        except RuntimeError as e:  # "~name" of a user that does not exist
+            raise LayoutError(f'{path.name}: {value}: {e}') from None
 
+    geometry = config.get('geometry') or None
+    if geometry and Path(geometry).suffix:  # names of bundled geometries have no suffix
+        geometry = resolve(geometry)
     return {
-        'keymap': resolve('keymap'),
-        'geometry': resolve('geometry'),
+        'keymap': resolve(config['keymap']),
+        'geometry': geometry,
         'device': config.get('device', 'auto'),
         'base_layer': config.get('base_layer', 0),
         'labels': config.get('labels', {}),

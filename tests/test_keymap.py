@@ -11,7 +11,7 @@ from keymap import LayoutError
 from tracker import KeyTracker
 
 GEOMETRY = ROOT / 'layouts/corne-6col.dtsi'
-VTWIN = ROOT / 'tests/fixtures/vtwin/corne.keymap'  # a real keymap with custom behaviors
+CUSTOM = ROOT / 'tests/fixtures/custom/corne.keymap'
 
 TWO_KEYS = '''
 / { layout { compatible = "zmk,physical-layout";
@@ -27,10 +27,10 @@ def legends(layout, layer):
     return [key['t'] for key in layout['layers'][layer]['keys']]
 
 
-class VTwinKeymap(unittest.TestCase):
+class CustomKeymap(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.layout = read(VTWIN, emits={'&ssh': 'LSHIFT'})
+        cls.layout = read(CUSTOM, emits={'&ssh': 'LSHIFT'})
 
     def test_layers(self):
         self.assertEqual([layer['name'] for layer in self.layout['layers']],
@@ -58,7 +58,7 @@ class VTwinKeymap(unittest.TestCase):
 
 class Tracker(unittest.TestCase):
     def setUp(self):
-        self.tracker = KeyTracker(read(VTWIN, emits={'&ssh': 'LSHIFT'}))
+        self.tracker = KeyTracker(read(CUSTOM, emits={'&ssh': 'LSHIFT'}))
 
     def press(self, *codes):
         messages = self.tracker.report(list(codes), [])
@@ -88,6 +88,42 @@ class Tracker(unittest.TestCase):
         self.assertEqual(self.press('KEY_KP5'), [])
 
 
+class Geometry(unittest.TestCase):
+    def read_named(self, name, geometry=None, keymap_text=None):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, name)
+            path.write_text(keymap_text or (ROOT / 'layouts/corne.keymap').read_text())
+            return read(path, geometry)
+
+    def test_found_by_the_keymap_name(self):
+        self.assertEqual(self.read_named('corne.keymap')['keys'], read(ROOT / 'layouts/corne.keymap')['keys'])
+
+    def test_unknown_name_lists_what_fits(self):
+        with self.assertRaisesRegex(LayoutError, '42 keys: "foostan/corne/6column", "kgoh/jian/6column"'):
+            self.read_named('mine.keymap')
+        self.assertEqual(len(self.read_named('mine.keymap', 'kgoh/jian/6column')['keys']), 42)
+        with self.assertRaisesRegex(LayoutError, 'no bundled geometry "corne"'):
+            self.read_named('mine.keymap', 'corne')
+
+    def test_several_variants_of_one_board(self):
+        def keymap_of(count):
+            layer = '&trans ' * count
+            return f'/ {{ keymap {{ compatible = "zmk,keymap"; base {{ bindings = <{layer}>; }}; }}; }};'
+
+        # the variants of planck differ in the number of keys, those of boardsource3x4 do not
+        self.assertEqual(len(self.read_named('planck.keymap', keymap_text=keymap_of(47))['keys']), 47)
+        with self.assertRaisesRegex(LayoutError, 'fits several geometries.*horizontal.*vertical'):
+            self.read_named('boardsource3x4.keymap', keymap_text=keymap_of(12))
+
+    def test_config_tells_a_file_from_a_bundled_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, 'config.toml')
+            for value, expected in (('foostan/corne/6column', 'foostan/corne/6column'),
+                                    ('my/board.dtsi', Path(directory, 'my/board.dtsi')), ('', None)):
+                path.write_text(f'keymap = "a.keymap"\ngeometry = "{value}"\n')
+                self.assertEqual(keymap.load_config(path)['geometry'], expected)
+
+
 class Behaviors(unittest.TestCase):
     def read_text(self, bindings, extra='', **options):
         with tempfile.TemporaryDirectory() as directory:
@@ -100,12 +136,23 @@ class Behaviors(unittest.TestCase):
     def test_hold_tap_combo_and_unknown_behavior(self):
         layout = self.read_text('&hm LCTRL A &mystery', '''
             #define HOLD_TAP(NAME, HOLD) NAME: NAME { compatible = "zmk,behavior-hold-tap"; bindings = <HOLD>, <&kp>; };
-            / { behaviors { HOLD_TAP(hm, &kp) };
-                combos { compatible = "zmk,combos"; esc { key-positions = <0 1>; bindings = <&kp LC(LS(N1))>; }; }; };''')
+            / { behaviors { HOLD_TAP(hm, &kp) }; combos { compatible = "zmk,combos";
+                esc { key-positions = <0 1>; bindings = <&kp LC(LS(N1))>; }; }; };''')
         tap_hold, unknown = layout['layers'][0]['keys']
         self.assertEqual((tap_hold['t'], tap_hold['s']), ('A', 'CTL'))
         self.assertEqual(unknown['t'], 'mystery')
         self.assertEqual(layout['combos'], [{'pos': [0, 1], 't': 'C+!', 'e': [['CS', 'KEY_1']]}])
+
+    def test_zmk_macro_helper(self):
+        layout = self.read_text('&hello &twice A', '''
+            / { macros { ZMK_MACRO(hello, wait-ms = <1>; bindings = <&kp H &kp I>;)
+                         ZMK_MACRO1(twice, bindings = <&macro_param_1to1 &kp MACRO_PLACEHOLDER>;) }; };''')
+        self.assertEqual(legends(layout, 0), ['hello', 'twice'])
+
+    def test_key_codes_of_every_page(self):
+        layout = self.read_text('&kp LC(K_UNDO) &kp C_PIP')
+        self.assertEqual(layout['layers'][0]['keys'], [
+            {'t': 'C+UNDO', 'k': 'key', 'e': [['C', 'KEY_UNDO']]}, {'t': 'PIP', 'k': 'other'}])
 
     def test_overrides(self):
         layout = self.read_text('&x 1 &x 2', labels={'&x': 'ANY', '&x 2': 'TWO', 'upper_layer': 'Fn'})
@@ -122,8 +169,16 @@ class Behaviors(unittest.TestCase):
             with self.subTest(bindings), self.assertRaisesRegex(LayoutError, message):
                 self.read_text(bindings)
 
-    def test_truncated_real_keymap(self):
-        text = VTWIN.read_text(encoding='utf-8')
+    def test_include_in_another_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, 'corne.keymap')
+            path.write_text('#include "inc.dtsi"\n' + (ROOT / 'layouts/corne.keymap').read_text())
+            Path(directory, 'inc.dtsi').write_bytes(b'// \xff\n')
+            with self.assertRaisesRegex(LayoutError, 'inc.dtsi: not a UTF-8'):
+                read(path)
+
+    def test_truncated_keymap(self):
+        text = CUSTOM.read_text(encoding='utf-8')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory, 'corne.keymap')
             for part in (0, 0.3, 0.55, 0.7):

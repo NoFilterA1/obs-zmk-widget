@@ -1,0 +1,82 @@
+// Behaviors written in C: only their nodes are visible to the parser.
+/ {
+    behaviors {
+        dsptog: dsptog {
+            compatible = "zmk,behavior-display-toggle";
+            #binding-cells = <0>;
+            display-name = "Display Toggle";
+        };
+
+        gmode: gmode {
+            compatible = "zmk,behavior-game-toggle";
+            #binding-cells = <0>;
+            display-name = "Game Mode";
+        };
+
+        ssh: ssh {
+            compatible = "zmk,behavior-game-shift";
+            #binding-cells = <0>;
+            display-name = "Shift (sticky / game)";
+        };
+
+        lflash: lflash {
+            compatible = "zmk,behavior-led-flash";
+            #binding-cells = <1>;
+            display-name = "LED Flash";
+        };
+
+        lrgb: lrgb {
+            compatible = "zmk,behavior-led-rgb";
+            #binding-cells = <1>;
+            display-name = "RGB Control";
+        };
+
+        lsync: lsync {
+            compatible = "zmk,behavior-led-sync";
+            #binding-cells = <2>;
+            display-name = "LED Sync";
+        };
+
+        lbat: lbat {
+            compatible = "zmk,behavior-led-battery";
+            #binding-cells = <0>;
+            display-name = "LED Battery";
+        };
+
+        ru_caps: ru_caps {
+            compatible = "zmk,behavior-ru-caps";
+            #binding-cells = <0>;
+            display-name = "Caps Word RU";
+        };
+
+        en_caps: en_caps {
+            compatible = "zmk,behavior-en-caps";
+            #binding-cells = <0>;
+            display-name = "Caps Word EN";
+        };
+
+        snip: snip {
+            compatible = "zmk,behavior-snippet";
+            #binding-cells = <2>;
+            display-name = "Snippet";
+        };
+
+        tapsig: tapsig {
+            compatible = "zmk,behavior-tap-signal";
+            #binding-cells = <0>;
+            display-name = "Tap Signal";
+        };
+
+        ugs: ug_solid {
+            compatible = "zmk,behavior-ug-solid";
+            #binding-cells = <0>;
+            display-name = "Underglow Solid Color";
+        };
+
+        ugc: ug_caps {
+            compatible = "zmk,behavior-ug-caps";
+            #binding-cells = <1>;
+            display-name = "Underglow Color (Caps aware)";
+        };
+    };
+};

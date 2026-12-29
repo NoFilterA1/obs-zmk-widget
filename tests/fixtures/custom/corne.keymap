@@ -1,8 +1,4 @@
-/*
- * Copyright (c) 2020 The ZMK Contributors
- * SPDX-License-Identifier: MIT
- */
-// Mouse speed: must be defined BEFORE mouse.h which includes pointing.h
+// A keymap with custom behaviors, nested mod-morphs, combos and conditional layers.
 
 #define ZMK_POINTING_DEFAULT_MOVE_VAL 1200
 #define ZMK_POINTING_DEFAULT_SCRL_VAL 10
@@ -14,24 +10,14 @@
 #include <dt-bindings/zmk/pointing.h>
 #include <dt-bindings/zmk/rgb.h>
 #include <dt-bindings/zmk/ext_power.h>
-#include <behaviors/display_toggle.dtsi>
-#include <behaviors/led_flash.dtsi>
-#include <behaviors/led_rgb.dtsi>
-#include <behaviors/tap_signal.dtsi>
-#include <behaviors/ug_solid.dtsi>
-#include <behaviors/led_sync.dtsi>
-#include <behaviors/ru_caps.dtsi>
-#include <behaviors/snippet.dtsi>
-#include <behaviors/game_mode.dtsi>
+#include <behaviors/custom.dtsi>
 
-// Скорости мыши на слое Adjust (Shift = быстро, Ctrl = медленно)
 #define MOUSE_FAST 3000
 #define MOUSE_SLOW 360
 #define SCROLL_FAST 25
 #define SCROLL_SLOW 3
 
 / {
-    // Ебашим макрос, который был зашит в QMK: F3 + D
 
     macros {
         macro_m1: macro_m1 {
@@ -46,7 +32,6 @@
                 <&kp F3>;
         };
 
-        // Переключение раскладки + короткая вспышка: красная при входе в Colemak, зелёная при выходе
         col_on: colemak_on {
             compatible = "zmk,behavior-macro";
             #binding-cells = <0>;
@@ -61,7 +46,6 @@
     };
 
     behaviors {
-        // Tap Dance на клавише F3 слоя Adjust (Один тап - F3, два тапа - макрос M1)
 
         td_f3_m1: tap_dance_f3_m1 {
             compatible = "zmk,behavior-tap-dance";
@@ -70,21 +54,15 @@
             bindings = <&kp F3>, <&macro_m1>;
         };
 
-        // Backspace: одиночный Shift или Ctrl даёт обычный Backspace; Shift+Ctrl+Backspace включает режим
-        // сниппетов (вложенный mod-morph: Shift -> проверяем Ctrl).
-
         bspc_del_ctl: backspace_delete_ctrl {
             compatible = "zmk,behavior-mod-morph";
             #binding-cells = <0>;
-            // Shift+Ctrl+Backspace = "режим сниппетов": пока зажато, g/s/r/c/t/f/p печатают слова (&snip)
+
             bindings = <&kp BSPC>, <&snip 0 0>;
 
             mods = <(MOD_LCTL|MOD_RCTL)>;
         };
 
-
-        // Липкий Shift: тап = следующая буква заглавная; удержание работает как обычный Shift.
-        // quick-release: на быстрой печати не получается две заглавные подряд.
         skq: sticky_shift_quick {
             compatible = "zmk,behavior-sticky-key";
             #binding-cells = <1>;
@@ -92,9 +70,6 @@
             release-after-ms = <1000>;
             quick-release;
         };
-
-        // Мышь на слое Adjust: Shift = быстрее, Ctrl = медленнее (Ctrl сильнее). Модификатор в компьютер не уходит.
-        // Скорости: обычная = ZMK_POINTING_DEFAULT_*; быстро ×2.5; медленно ×0.3
 
         mvl: mvl_speed {
             compatible = "zmk,behavior-mod-morph";
@@ -180,9 +155,6 @@
             mods = <(MOD_LSFT|MOD_RSFT)>;
         };
 
-        // Слой Lower: Home/End, а с зажатым Alt (правый большой палец) PgUp/PgDn; предыдущий трек, а с Ctrl Delete.
-        // Модификатор морфа в компьютер не уходит (mod-morph его маскирует). Ctrl остаётся свободным: Ctrl+Home/End работают.
-
         home_pgup: home_or_pgup {
             compatible = "zmk,behavior-mod-morph";
             #binding-cells = <0>;
@@ -216,8 +188,6 @@
         };
     };
 
-    // Охуенная замена FN_MO13 и FN_MO23 из QMK: если зажаты оба пальца (слой 2 и 3), прыгаем на 4 (Adjust)
-
     conditional_layers {
         compatible = "zmk,conditional-layers";
 
@@ -229,11 +199,6 @@
 
     combos {
         compatible = "zmk,combos";
-
-        // Переключение QWERTY <-> Colemak-DH: TAB + LCTRL + BACKSPACE + ESC (четыре угла) одновременно.
-        // Позиции: 0 = TAB, 11 = BACKSPACE, 24 = LCTRL, 35 = ESC.
-        // require-prior-idle-ms: если вы только что печатали (менее 150 мс назад), эти клавиши не ждут
-        // комбо и срабатывают сразу. Задержка 50 мс только у первой клавиши после паузы.
 
         combo_colemak_on {
             timeout-ms = <50>;
@@ -255,7 +220,6 @@
     keymap {
         compatible = "zmk,keymap";
 
-        // Layer 0: QWERTY (default base)
         default_layer {
             bindings = <
 &kp TAB      &kp Q        &kp W        &kp E        &snip R 3    &snip T 5      &kp Y        &kp U        &kp I        &kp O        &snip P 7    &bspc_del
@@ -265,9 +229,6 @@
             >;
         };
 
-        // Layer 1: Colemak-DH (alternate base)
-        // Вход и выход: TAB + LCTRL + BACKSPACE + ESC (combo_colemak_on / combo_colemak_off)
-        // MO2/MO3/conditional_layers работают поверх как на базовом слое
         colemak_layer {
             bindings = <
 &kp TAB      &kp Q        &kp W        &snip F 6    &snip P 7    &kp B          &kp J        &kp L        &kp U        &kp Y        &kp SEMI     &bspc_del
@@ -277,7 +238,6 @@
             >;
         };
 
-        // Layer 2: Lower (numbers, media, arrows)
         lower_layer {
             bindings = <
 &kp TAB       &kp N1        &kp N2        &kp N3        &kp N4        &kp N5          &kp N6        &kp N7        &kp N8        &kp N9        &kp N0        &bspc_del
@@ -287,7 +247,6 @@
             >;
         };
 
-        // Layer 3: Raise (symbols, BT)
         raise_layer {
             bindings = <
 &kp TAB      &kp EXCL     &kp AT       &kp HASH     &kp DLLR     &kp PRCNT      &kp CARET    &kp AMPS     &kp STAR     &kp LPAR     &kp RPAR     &bspc_del
@@ -297,7 +256,6 @@
             >;
         };
 
-        // Layer 4: Adjust (mouse, F-keys, studio) — activates when Lower+Raise held
         adjust_layer {
             bindings = <
 &none              &kp LCTRL          &kp LSHFT          &gmode             &lrgb RGB_EFF_CMD  &to 5                &mkp MB1           &mkp MB2           &none              &none              &none              &dsptog
@@ -307,7 +265,6 @@
             >;
         };
 
-        // Layer 5: RGB controls (кнопки с повтором при удержании: &lrgb)
         rgb_layer {
             bindings = <
 &lrgb RGB_BRD_CMD  &lrgb RGB_BRI_CMD  &lrgb 100         &trans           &to 0            &trans    &trans  &trans  &trans  &trans  &trans  &studio_unlock
@@ -317,7 +274,6 @@
             >;
         };
 
-        // Layer 6: копия Adjust (слой мыши), включается двойным тапом MO2+MO3 и остаётся до следующего MO
         mouse_lock_layer {
             bindings = <
 &none              &kp LCTRL          &kp LSHFT          &gmode             &lrgb RGB_EFF_CMD  &to 5                &mkp MB1           &mkp MB2           &none              &none              &none              &dsptog
@@ -329,113 +285,7 @@
     };
 };
 
-/* Per-key RGB layer colors (режим LAY).
- * Базовые слои 0/1 и слой RGB (5) показывают цвет SOLID (&ugs): тот, что настраивается кнопками RGB.
- * Lower = зелёный, Raise = ржаво-оранжевый, Adjust (мышь) = белый. Яркость общая (кнопки BRI/BRD). */
-
+// an override of a node the keymap does not define
 &rgb_layer {
-    layer_0 {
-        layer-id = <0>;
-        bindings = <
-            // QWERTY: цвет SOLID
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs
-            &ugs &ugs &ugs
-        >;
-    };
-
-    layer_1 {
-        layer-id = <1>;
-        bindings = <
-            // Colemak: цвет SOLID
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs
-            &ugs &ugs &ugs
-        >;
-    };
-
-    layer_2 {
-        layer-id = <2>;
-        bindings = <
-            // Lower (цифры): зелёный
-            &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00
-            &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00
-            &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00
-            &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00
-            &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00
-            &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00
-            &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00
-            &ugc 0x00FF00 &ugc 0x00FF00 &ugc 0x00FF00
-        >;
-    };
-
-    layer_3 {
-        layer-id = <3>;
-        bindings = <
-            // Raise (символы): ржаво-оранжевый
-            &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00
-            &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00
-            &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00
-            &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00
-            &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00
-            &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00
-            &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00
-            &ugc 0xFF3A00 &ugc 0xFF3A00 &ugc 0xFF3A00
-        >;
-    };
-
-    layer_4 {
-        layer-id = <4>;
-        bindings = <
-            // Adjust (мышь): белый
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-        >;
-    };
-
-    layer_5 {
-        layer-id = <5>;
-        bindings = <
-            // RGB: цвет SOLID, чтобы видеть результат настройки
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs &ugs &ugs &ugs
-            &ugs &ugs &ugs
-            &ugs &ugs &ugs
-        >;
-    };
-
-    layer_6 {
-        layer-id = <6>;
-        bindings = <
-            // Mouse lock (копия Adjust): белый
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-            &ugc 0xFFFFFF &ugc 0xFFFFFF &ugc 0xFFFFFF
-        >;
-    };
+    layer_0 { layer-id = <0>; bindings = <&ugs &ugs &ugc 0x00FF00>; };
 };

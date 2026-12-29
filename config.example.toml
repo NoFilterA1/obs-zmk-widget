@@ -1,14 +1,17 @@
 # Settings of the keyboard widget. install.sh copies this file to config.toml.
 # The bridge notices changes in this file and in the layout files, no restart is needed.
 # Relative paths start from the directory of this file, "~" is allowed.
+# Check the result with: venv/bin/python key-bridge.py --check
 
 # ZMK keymap: layers and legends. Point it at your zmk-config to keep a single copy.
 # Files it includes are looked up next to it, in dts/ and in include/.
 keymap = "layouts/corne.keymap"
 
-# Key positions: a file with a "zmk,physical-layout" node. ZMK has them in app/dts/layouts.
-# Remove the line if the keymap itself contains such a node.
-geometry = "layouts/corne-6col.dtsi"
+# Key positions. Without this line they are chosen by the name of the keymap (corne.keymap → Corne).
+# Otherwise set the name of a bundled geometry or a file with a "zmk,physical-layout" node,
+# see layouts/README.md.
+# geometry = "foostan/corne/6column"
+# geometry = "~/zmk-config/config/boards/shields/my_board/my_board-layouts.dtsi"
 
 # "auto"               every ZMK keyboard, USB and Bluetooth
 # "any"                every other keyboard
