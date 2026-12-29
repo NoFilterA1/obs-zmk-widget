@@ -2,7 +2,8 @@
 // Everything about the keyboard comes from the bridge; this file knows no keys or layers.
 'use strict';
 
-const BRIDGE_URL = 'ws://127.0.0.1:8765';
+// pages opened from disk have no host
+const BRIDGE_URL = `ws://${location.host || '127.0.0.1:8765'}`;
 const KEYMAP_CACHE = 'zmk-widget-keymap';
 const ANIMATION_SECONDS = { 'glow-pulse': 1.5, rainbow: 3, breathe: 2 };
 
@@ -159,6 +160,18 @@ class KeyboardView {
       if (on) el.style.setProperty('--glow', color);
     });
   }
+}
+
+/** Fills `root` with a button for every layer, the shown one is highlighted. */
+function drawLayerChips(root, names, view, theme, select) {
+  root.replaceChildren(...names.map((name, i) => {
+    const chip = document.createElement('button');
+    chip.className = 'chip' + (i === view.layer ? ' active' : '');
+    chip.textContent = name;
+    chip.style.color = layerColor(theme, i);
+    chip.onclick = () => select(i);
+    return chip;
+  }));
 }
 
 /** Keeps a connection to the bridge and applies its messages to the view. */

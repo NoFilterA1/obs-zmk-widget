@@ -36,6 +36,8 @@ body {
   font-weight: 700;
   letter-spacing: 1.2px;
   border: 1px solid currentColor;
+  background: none;
+  font-family: inherit;
   cursor: pointer;
 }
 .chip { opacity: 0.22; transition: opacity 0.12s, box-shadow 0.12s; }
@@ -65,7 +67,7 @@ body {
 <div id="widget">
   <div id="layer-bar">
     <div id="chips" style="display:contents"></div>
-    <div id="layout-btn"></div>
+    <button id="layout-btn" title="Legends of the OS layout"></button>
     <div id="status"></div>
   </div>
   <div id="error"></div>
@@ -83,6 +85,7 @@ const DEFAULT_THEME = {
   animation: 'none',
   animationSpeed: 1,
 };
+const THEME_CACHE = 'zmk-widget-theme';
 const LAYOUT_NAMES = { qwerty: 'QWR', russian: 'РУС', colemak: 'CMK' };
 
 const $ = id => document.getElementById(id);
@@ -97,14 +100,7 @@ function fit() {
 }
 
 function update() {
-  $('chips').replaceChildren(...view.layers.map((layer, i) => {
-    const chip = document.createElement('div');
-    chip.className = 'chip' + (i === view.layer ? ' active' : '');
-    chip.textContent = layer.name;
-    chip.style.color = layerColor(view.theme, i);
-    chip.onclick = () => bridge.selectLayer(i);
-    return chip;
-  }));
+  drawLayerChips($('chips'), view.layers.map(l => l.name), view, view.theme, i => bridge.selectLayer(i));
   $('layout-btn').textContent = LAYOUT_NAMES[view.osLayout];
   $('layout-btn').className = view.osLayout;
   fit();
@@ -121,14 +117,18 @@ $('layout-btn').onclick = () => {
 };
 addEventListener('resize', fit);
 
-let savedTheme = {};
-try { savedTheme = JSON.parse(localStorage.getItem('zmk-widget-theme')) ?? {}; } catch {}
-applyTheme(savedTheme);
+// the last theme is shown even while the bridge is not running
+let cachedTheme = {};
+try { cachedTheme = JSON.parse(localStorage.getItem(THEME_CACHE)) ?? {}; } catch { localStorage.removeItem(THEME_CACHE); }
+applyTheme(cachedTheme);
 
 bridge = new BridgeClient(view, {
   status: ok => $('status').classList.toggle('ok', ok),
   error: text => { $('error').textContent = text && `⚠ ${text}`; fit(); },
-  theme: applyTheme,
+  theme: theme => {
+    localStorage.setItem(THEME_CACHE, JSON.stringify(theme));
+    applyTheme(theme);
+  },
 });
 </script>
 </body>

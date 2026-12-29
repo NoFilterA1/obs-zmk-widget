@@ -9,10 +9,11 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from evdev import ecodes as e
 from websockets.asyncio.client import connect
-from websockets.asyncio.server import serve
 from websockets.exceptions import InvalidStatus
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,12 +58,14 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
         self.config = self.directory / 'config.toml'
         self.config.write_text('keymap = "my.keymap"\ngeometry = "geometry.dtsi"\n')
         self.bridge = self.new_bridge()
-        self.server = await serve(self.bridge.handle_client, '127.0.0.1', 0, origins=key_bridge.ORIGINS)
+        self.server = await self.bridge.serve(0)
         self.addAsyncCleanup(self.stop)
-        self.url = f'ws://127.0.0.1:{self.server.sockets[0].getsockname()[1]}'
+        self.host = f'127.0.0.1:{self.server.sockets[0].getsockname()[1]}'
+        self.url = f'ws://{self.host}'
 
     def new_bridge(self):
-        bridge = key_bridge.Bridge(self.config, self.directory / 'cache/last-good.json')
+        bridge = key_bridge.Bridge(self.config, self.directory / 'cache/last-good.json',
+                                   self.directory / 'config/theme.json')
         bridge.load()
         return bridge
 
@@ -130,8 +133,41 @@ class BridgeTest(unittest.IsolatedAsyncioTestCase):
     async def test_web_sites_are_refused(self):
         with self.assertRaises(InvalidStatus):
             await connect(self.url, origin='https://example.com')
-        async with connect(self.url, origin='file://') as client:
-            await self.receive(client, 'keymap')
+        with self.assertRaises(InvalidStatus):  # a web site whose name resolves to 127.0.0.1
+            port = int(self.host.split(':')[1])
+            await connect(f'ws://evil.example:{port}', origin=f'http://evil.example:{port}', host='127.0.0.1')
+        for origin in ('file://', f'http://{self.host}'):
+            async with connect(self.url, origin=origin) as client:
+                await self.receive(client, 'keymap')
+
+    async def test_pages(self):
+        def get(path, **headers):
+            try:
+                with urlopen(Request(f'http://{self.host}{path}', headers=headers)) as response:
+                    return response.status, response.headers.get_content_type()
+            except HTTPError as e:
+                with e:
+                    return e.code, None
+
+        for path, kind in {'/': 'text/html', '/?x=1': 'text/html', '/editor': 'text/html',
+                           '/keyboard.js': 'text/javascript', '/keyboard.css': 'text/css'}.items():
+            self.assertEqual(await asyncio.to_thread(get, path), (200, kind), path)
+        for path in ('/config.toml', '/../config.toml', '//etc/passwd'):
+            self.assertEqual((await asyncio.to_thread(get, path))[0], 404, path)
+        self.assertEqual((await asyncio.to_thread(get, '/', Host='evil.example'))[0], 403)
+
+    async def test_theme_reaches_widgets_and_survives_a_restart(self):
+        theme = {'layers': ['#112233'], 'trailMs': 50}
+        async with connect(self.url) as widget, connect(self.url) as editor:
+            await self.receive(widget, 'layout')
+            for broken in (None, {}, {'layers': []}, {'layers': [1]}):
+                await editor.send(json.dumps({'type': 'UPDATE_THEME', 'theme': broken}))
+            await editor.send(json.dumps({'type': 'UPDATE_THEME', 'theme': theme}))
+            self.assertEqual((await self.receive(widget, 'UPDATE_THEME'))['theme'], theme)
+        await asyncio.sleep(key_bridge.THEME_SAVE_S + 0.2)
+        self.assertEqual(self.new_bridge().state()[-1], {'type': 'UPDATE_THEME', 'theme': theme})
+        self.bridge.theme_path.write_text('{broken')
+        self.assertEqual(self.new_bridge().theme, {})
 
     async def test_device_selection(self):
         def device(name, vendor=0, product=0):

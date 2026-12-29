@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Keyboard widget bridge: evdev → key positions → WebSocket on 127.0.0.1:8765.
 
-Usage: key-bridge.py [--config FILE]     (default: config.toml next to this script)
+Usage: key-bridge.py [--config FILE] [--check]     (default: config.toml next to this script)
 
+It also serves the pages: the widget at http://127.0.0.1:8765/, the theme editor at /editor.
 Key presses are only sent to connected widgets; they are never logged or stored.
 """
 
@@ -10,6 +11,7 @@ import argparse
 import asyncio
 import glob
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -24,17 +26,27 @@ from keymap import LayoutError
 from tracker import KeyTracker
 
 HOST, PORT = '127.0.0.1', 8765
-# Pages opened from disk (Chromium, OBS) and programs without an Origin header. Everything else
-# is refused, otherwise any web site open in a browser could read the keystrokes.
-ORIGINS = ['file://', 'http://absolute', 'https://absolute', None]
+# Pages opened from disk (Chromium, OBS) and programs without an Origin header. Apart from these only
+# the pages served here may connect, otherwise any web site open in a browser could read the keystrokes.
+LOCAL_ORIGINS = ('file://', 'http://absolute', 'https://absolute', None)
+
+ROOT = Path(__file__).resolve().parent
+PAGES = {
+    '/': ('obs-widget.html', 'text/html'),
+    '/editor': ('theme-editor.html', 'text/html'),
+    '/keyboard.js': ('keyboard.js', 'text/javascript'),
+    '/keyboard.css': ('keyboard.css', 'text/css'),
+}
 
 RESCAN_S = 3.0          # look for new input devices
 RELOAD_S = 1.0          # look for changed layout files
 LAYER_LINGER_S = 0.8    # keep showing a momentary layer after its last key is released
 MOVE_HOLD_S = 0.12      # a pointer or wheel key counts as released after this pause
+THEME_SAVE_S = 0.5      # write the theme after this pause, a dragged color changes it many times
 
 ZMK_USB_ID = (0x1D50, 0x615E)  # default of ZMK for both USB and Bluetooth
 CACHE = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'obs-zmk-widget/last-good.json'
+THEME = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'obs-zmk-widget/theme.json'
 
 KEY_NAMES = {ecodes.ecodes[name]: name for name in keymap.EVDEV_NAMES}
 REL_NAMES = {
@@ -45,6 +57,46 @@ REL_NAMES = {
 
 def log(message):
     print(message, flush=True)
+
+
+# ── Pages ─────────────────────────────────────────────────────────────────────
+def handle_request(connection, request):
+    """Answers page requests; returns None to let a permitted WebSocket connection through."""
+    port = connection.local_address[1]
+    hosts = (f'127.0.0.1:{port}', f'localhost:{port}')
+    # a foreign host name that resolves to 127.0.0.1 would make a web site look like our own page
+    if request.headers.get('Host') not in hosts:
+        return connection.respond(403, 'Wrong host\n')
+    if request.headers.get('Upgrade', '').lower() == 'websocket':
+        origin = request.headers.get('Origin')
+        if origin in LOCAL_ORIGINS or origin in [f'http://{host}' for host in hosts]:
+            return None
+        return connection.respond(403, 'Wrong origin\n')
+    page = PAGES.get(request.path.partition('?')[0])
+    if not page:
+        return connection.respond(404, 'Not found\n')
+    name, kind = page
+    response = connection.respond(200, (ROOT / name).read_text(encoding='utf-8'))
+    del response.headers['Content-Type']
+    response.headers['Content-Type'] = f'{kind}; charset=utf-8'
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
+def is_theme(value) -> bool:
+    """The pages fill in whatever is missing, but cannot do without layer colors."""
+    if not isinstance(value, dict):
+        return False
+    colors = value.get('layers')
+    return isinstance(colors, list) and bool(colors) and all(isinstance(color, str) for color in colors)
+
+
+def write_file(path: Path, text: str):
+    """Replaces the file in one step, an interrupted write leaves the old one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(text, encoding='utf-8')
+    temporary.replace(path)
 
 
 # ── Input devices ─────────────────────────────────────────────────────────────
@@ -125,15 +177,17 @@ async def hyprland_layout(instance: str) -> str | None:
 
 # ── Bridge ────────────────────────────────────────────────────────────────────
 class Bridge:
-    def __init__(self, config_path: Path, cache: Path = CACHE):
+    def __init__(self, config_path: Path, cache: Path = CACHE, theme_path: Path = THEME):
         self.config_path = config_path
         self.cache = cache
+        self.theme_path = theme_path
         self.clients = set()
         self.tracker: KeyTracker | None = None
         self.device = 'auto'
         self.error = ''
         self.os_layout = 'qwerty'
-        self.theme: dict = {}
+        self.theme = self._load_theme()
+        self._theme_timer: asyncio.TimerHandle | None = None
         self._watched: dict[Path, tuple | None] = {}
         self._configured_base = 0
         self._linger: asyncio.TimerHandle | None = None
@@ -184,8 +238,7 @@ class Bridge:
 
     def _save_cached(self, layout):
         try:
-            self.cache.parent.mkdir(parents=True, exist_ok=True)
-            self.cache.write_text(json.dumps(layout, ensure_ascii=False), encoding='utf-8')
+            write_file(self.cache, json.dumps(layout, ensure_ascii=False))
         except OSError as e:
             log(f'[map] cannot save the last good layout: {e}')
 
@@ -195,6 +248,30 @@ class Bridge:
             log('[map] using the last good layout')
         except (OSError, ValueError, KeyError):
             log('[map] there is no earlier layout to fall back to')
+
+    # ── Theme ─────────────────────────────────────────────────────────────────
+    def _load_theme(self) -> dict:
+        try:
+            theme = json.loads(self.theme_path.read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            log(f'[thm] cannot read {self.theme_path}: {e}')
+            return {}
+        return theme if is_theme(theme) else {}
+
+    def set_theme(self, theme: dict):
+        self.theme = theme
+        if self._theme_timer:
+            self._theme_timer.cancel()
+        self._theme_timer = asyncio.get_running_loop().call_later(THEME_SAVE_S, self._save_theme)
+
+    def _save_theme(self):
+        self._theme_timer = None
+        try:
+            write_file(self.theme_path, json.dumps(self.theme, ensure_ascii=False, indent=2))
+        except OSError as e:
+            log(f'[thm] cannot save the theme: {e}')
 
     async def watch_files(self):
         while True:
@@ -240,8 +317,8 @@ class Bridge:
             return
         if not isinstance(message, dict):
             return
-        if message.get('type') == 'UPDATE_THEME' and isinstance(message.get('theme'), dict):
-            self.theme = message['theme']
+        if message.get('type') == 'UPDATE_THEME' and is_theme(message.get('theme')):
+            self.set_theme(message['theme'])
             broadcast(self.clients - {sender}, json.dumps(message, ensure_ascii=False))
         elif message.get('type') == 'set_base' and self.tracker:
             layer = message.get('layer')
@@ -369,25 +446,47 @@ class Bridge:
                 if path := find_niri_socket():
                     async for name in niri_layouts(path):
                         self.set_os_layout(name)
-                elif instance := find_hyprland_instance():
-                    if name := await hyprland_layout(instance):
-                        self.set_os_layout(name)
+                elif (instance := find_hyprland_instance()) and (name := await hyprland_layout(instance)):
+                    self.set_os_layout(name)
             except (OSError, ValueError, KeyError) as e:
                 log(f'[lay] cannot read the OS layout: {e!r}')
                 await asyncio.sleep(RESCAN_S)
             await asyncio.sleep(1)
 
+    def serve(self, port: int = PORT):
+        return serve(self.handle_client, HOST, port, process_request=handle_request)
+
     async def run(self):
         self.load()
-        async with serve(self.handle_client, HOST, PORT, origins=ORIGINS):
-            log(f'[ws] listening on ws://{HOST}:{PORT}')
+        async with self.serve():
+            log(f'[ws] widget: http://{HOST}:{PORT}/  theme editor: http://{HOST}:{PORT}/editor')
             await asyncio.gather(self.read_devices(), self.watch_files(), self.follow_os_layout())
+
+
+def check(config_path: Path):
+    """Reads the configuration and the layout once and prints the result."""
+    warnings = []
+    try:
+        config = keymap.load_config(config_path)
+        layout = keymap.read_layout(config['keymap'], config['geometry'], config['labels'],
+                                    config['emits'], set(), warnings)
+    except LayoutError as e:
+        sys.exit(f'ERROR: {e}')
+    for warning in dict.fromkeys(warnings):
+        print(f'warning: {warning}')
+    print(f'{len(layout["keys"])} keys, layers: {", ".join(layer["name"] for layer in layout["layers"])}')
 
 
 def main():
     parser = argparse.ArgumentParser(description='Keyboard widget bridge')
-    parser.add_argument('--config', type=Path, default=Path(__file__).with_name('config.toml'))
+    parser.add_argument('--config', type=Path, default=ROOT / 'config.toml', metavar='FILE')
+    parser.add_argument('--check', action='store_true', help='check the configuration and the layout, then exit')
     args = parser.parse_args()
+    if args.check:
+        check(args.config.absolute())
+        return
+    # browsers open spare connections and drop them, the library reports each with a traceback
+    logging.getLogger('websockets').setLevel(logging.CRITICAL)
     try:
         asyncio.run(Bridge(args.config.absolute()).run())
     except KeyboardInterrupt:

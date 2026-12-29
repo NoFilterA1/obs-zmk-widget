@@ -15,8 +15,8 @@
   --bd:       #1c1c2a;
   --bd2:      #242438;
   --text:     #b8b8cc;
-  --text2:    #6b6b88;
-  --text3:    #333348;
+  --text2:    #8a8aa6;
+  --text3:    #70708c;
   --accent:   #7733cc;
   --accent-d: #4a1a88;
   --accent-g: rgba(119,51,204,.3);
@@ -56,11 +56,6 @@ body {
 .tb-logo  { font-size: 13px; font-weight: 700; color: #e0e0f0; letter-spacing: 1px; }
 .tb-slash { color: var(--bd2); }
 .tb-sub   { font-size: 10px; color: var(--text2); letter-spacing: .4px; }
-.tb-ver   {
-  font-size: 9px; color: var(--text3);
-  background: var(--surf2); border: 1px solid var(--bd);
-  border-radius: 3px; padding: 1px 5px;
-}
 .ws-chip {
   margin-left: auto;
   display: flex; align-items: center; gap: 5px;
@@ -272,7 +267,7 @@ body {
   flex-shrink: 0;
 }
 .cr .hx { font-size: 9px; color: var(--text2); font-variant-numeric: tabular-nums; }
-.cr input[type=range] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+.cr input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
 .cr .rv { font-size: 9px; color: var(--text2); width: 38px; text-align: right; flex-shrink: 0; }
 .cr select {
   flex: 1; padding: 4px 8px;
@@ -338,13 +333,13 @@ body {
   padding: 2px 8px; border-radius: 20px;
   font-size: 8px; font-weight: 700; letter-spacing: 1px;
   border: 1px solid currentColor; opacity: .25; cursor: pointer;
+  background: none; font-family: inherit;
   transition: opacity .1s, box-shadow .1s;
 }
 .chip.active { opacity: 1; box-shadow: 0 0 6px currentColor; }
 
 /* pressed / idle samples */
 .samples { display: flex; gap: 12px; }
-.sg { }
 .sg-lbl {
   font-size: 8px; color: var(--text3); letter-spacing: .5px;
   text-transform: uppercase; margin-bottom: 5px;
@@ -398,7 +393,6 @@ body {
   <span class="tb-logo">ZMK</span>
   <span class="tb-slash">/</span>
   <span class="tb-sub">Theme Editor</span>
-  <span class="tb-ver">v2.0</span>
   <div class="ws-chip">
     <div class="ws-dot" id="ws-dot"></div>
     <span id="ws-label">disconnected</span>
@@ -633,13 +627,6 @@ function loadActiveId() {
 function saveActiveId(id) {
   localStorage.setItem('zmk-active-theme-id', id ?? '');
 }
-function loadSavedTheme() {
-  try { return JSON.parse(localStorage.getItem('zmk-widget-theme') ?? 'null'); }
-  catch { return null; }
-}
-function persistWidgetTheme(t) {
-  localStorage.setItem('zmk-widget-theme', JSON.stringify(t));
-}
 
 // ═══════════════════════════════════════════════════════════
 //  COLOR UTILS
@@ -665,7 +652,7 @@ function colorToHex(s) {
 // ═══════════════════════════════════════════════════════════
 function cloneTheme(src) {
   return {
-    layers:         [...(src.layers ?? BUILTIN[0].layers)],
+    layers:         (src.layers ?? BUILTIN[0].layers).map(colorToHex),
     keyBg:          colorToHex(src.keyBg   ?? BUILTIN[0].keyBg),
     keyBorder:      colorToHex(src.keyBorder ?? BUILTIN[0].keyBorder),
     keyLabel:       colorToHex(src.keyLabel ?? BUILTIN[0].keyLabel),
@@ -681,27 +668,47 @@ function findById(id) {
   return BUILTIN.find(p=>p.id===id) ?? customThemes.find(p=>p.id===id) ?? null;
 }
 function isBuiltinId(id) { return BUILTIN.some(p=>p.id===id); }
+function sameTheme(a, b) {
+  return JSON.stringify(cloneTheme(a)) === JSON.stringify(cloneTheme(b));
+}
 
 // ═══════════════════════════════════════════════════════════
 //  LOAD A THEME INTO EDITOR
 // ═══════════════════════════════════════════════════════════
-function loadThemeById(id) {
-  const preset = findById(id);
-  if (!preset) return;
+function showPreset(preset) {
   theme = cloneTheme(preset);
-  activeId = id;
-  isDirty = false;
+  activeId = preset.id;
+  clearDirty();
 
   const nameEl = document.getElementById('theme-name');
   nameEl.value = preset.name;
-  nameEl.readOnly = isBuiltinId(id);
+  nameEl.readOnly = isBuiltinId(preset.id);
 
-  document.getElementById('dirty-dot').classList.remove('show');
-  saveActiveId(id);
+  saveActiveId(preset.id);
   syncControls();
   updatePreview();
-  sendLive();
   highlightSidebar();
+}
+
+function loadThemeById(id) {
+  const preset = findById(id);
+  if (!preset) return;
+  showPreset(preset);
+  sendLive();
+}
+
+/** The bridge remembers the theme of the widget: continue from it unless something is being edited. */
+function onBridgeTheme(incoming) {
+  if (isDirty || sameTheme(incoming, theme)) return;
+  const preset = [...customThemes, ...BUILTIN].find(p => sameTheme(p, incoming));
+  if (preset) {
+    showPreset(preset);
+  } else {
+    theme = cloneTheme(incoming);
+    markDirty();
+    syncControls();
+    updatePreview();
+  }
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -731,14 +738,12 @@ function saveTheme() {
     // Custom → overwrite
     const name = document.getElementById('theme-name').value.trim() ||
                  findById(activeId)?.name || 'My Theme';
-    const newId = activeId; // keep same id
     customThemes = customThemes.map(t =>
       t.id === activeId
         ? { ...t, name, ...cloneTheme(theme) }
         : t
     );
     saveCustomThemes();
-    persistWidgetTheme(themeForWidget(theme));
     sendLive();
     clearDirty();
     buildSidebar();
@@ -756,10 +761,11 @@ document.getElementById('dlg-saveas-ok').addEventListener('click', () => {
   const newId = 'custom-' + name.toLowerCase().replace(/\s+/g,'-') + '-' + Date.now();
   customThemes.push({ id: newId, name, group:'custom', ...cloneTheme(theme) });
   saveCustomThemes();
-  persistWidgetTheme(themeForWidget(theme));
   saveActiveId(newId);
   activeId = newId;
-  document.getElementById('theme-name').readOnly = false;
+  const nameEl = document.getElementById('theme-name');
+  nameEl.value = name;
+  nameEl.readOnly = false;
   sendLive();
   clearDirty();
   buildSidebar();
@@ -856,7 +862,11 @@ function buildThemeItem(preset, container, isCustom=false) {
     });
   }
 
-  el.addEventListener('click', () => loadThemeById(preset.id));
+  el.addEventListener('click', () => {
+    if (preset.id === activeId) return;
+    if (isDirty && !confirm('Discard the unsaved changes?')) return;
+    loadThemeById(preset.id);
+  });
   container.appendChild(el);
 }
 
@@ -888,8 +898,7 @@ document.getElementById('btn-new').addEventListener('click', () => {
   const num   = customThemes.length + 1;
   const name  = `My Theme ${num}`;
   const newId = 'custom-' + Date.now();
-  const base  = findById(activeId) ?? BUILTIN[0];
-  customThemes.push({ id: newId, name, group:'custom', ...cloneTheme(base) });
+  customThemes.push({ id: newId, name, group:'custom', ...cloneTheme(theme) });
   saveCustomThemes();
   buildSidebar();
   loadThemeById(newId);
@@ -954,15 +963,17 @@ function buildLayerGrid() {
     cell.className = 'lc';
     cell.innerHTML = `
       <label></label>
-      <input type="color" id="lc-${i}" value="${layerColor(theme, i)}">
-      <span class="hx" id="lh-${i}">${layerColor(theme, i)}</span>`;
-    cell.querySelector('label').textContent = name;
+      <input type="color">
+      <span class="hx"></span>`;
+    const [label, input, hex] = cell.children;
+    label.textContent = name;
+    input.value = hex.textContent = layerColor(theme, i);
     grid.appendChild(cell);
-    cell.querySelector(`#lc-${i}`).addEventListener('input', e => {
+    input.addEventListener('input', e => {
       // give the layers before this one their own colors, they were repeated until now
       while (theme.layers.length < i) theme.layers.push(layerColor(theme, theme.layers.length));
       theme.layers[i] = e.target.value;
-      document.getElementById(`lh-${i}`).textContent = e.target.value;
+      hex.textContent = e.target.value;
       onChange();
     });
   });
@@ -998,24 +1009,15 @@ function onKeyboardChange() {
 
 /** Clicking a layer tells the bridge which one the keyboard rests on. */
 function updateChips() {
-  const chips = document.getElementById('pv-chips');
-  chips.replaceChildren(...layerNames().map((name, i) => {
-    const c = document.createElement('div');
-    c.className = 'chip' + (i === view.layer ? ' active' : '');
-    c.textContent = name;
-    c.style.color = layerColor(theme, i);
-    c.onclick = () => bridge.selectLayer(i);
-    return c;
-  }));
+  drawLayerChips(document.getElementById('pv-chips'), layerNames(), view, theme, i => bridge.selectLayer(i));
 }
 const SAMPLE = ['Q','W','E','R','T','Y'];
 
 function animCss(anim, speed) {
   if (anim === 'none') return '';
-  const dur = { 'glow-pulse':1.5, 'rainbow':3, 'breathe':2 }[anim] ?? 2;
-  const s = dur / (speed||1);
-  const n = anim==='glow-pulse' ? 'glow-pulse' : anim==='rainbow' ? 'rainbow-hue' : 'breathe';
-  return `animation:${n} ${s.toFixed(2)}s ease-in-out infinite;`;
+  const s = (ANIMATION_SECONDS[anim] ?? 2) / (speed||1);
+  const [name, easing] = anim === 'rainbow' ? ['rainbow-hue', 'linear'] : [anim, 'ease-in-out'];
+  return `animation:${name} ${s.toFixed(2)}s ${easing} infinite;`;
 }
 
 function updatePreview() {
@@ -1067,14 +1069,12 @@ function toast(msg) {
 document.getElementById('btn-save').addEventListener('click', saveTheme);
 
 document.getElementById('btn-apply').addEventListener('click', () => {
-  persistWidgetTheme(themeForWidget(theme));
-  sendLive();
-  toast('Applied to widget!');
+  toast(sendLive() ? 'Applied to widget!' : 'The bridge is not running');
 });
 
 document.getElementById('btn-copy').addEventListener('click', () => {
   navigator.clipboard.writeText(JSON.stringify(themeForWidget(theme), null, 2))
-    .then(() => toast('JSON copied!'));
+    .then(() => toast('JSON copied!'), () => toast('The browser refused to copy'));
 });
 
 // ═══════════════════════════════════════════════════════════
@@ -1086,7 +1086,7 @@ function setStatus(connected) {
 }
 
 function sendLive() {
-  bridge?.send({ type: 'UPDATE_THEME', theme: themeForWidget(theme) });
+  return bridge.send({ type: 'UPDATE_THEME', theme: themeForWidget(theme) });
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1095,27 +1095,13 @@ function sendLive() {
 customThemes = loadCustomThemes();
 buildSidebar();
 // Restore last active theme
-const savedId = loadActiveId();
-const startPreset = findById(savedId) ?? BUILTIN[0];
-theme    = cloneTheme(startPreset);
-activeId = startPreset.id;
-
-// If widget-theme was saved (e.g. by bridge pushing it), prefer those values
-const saved = loadSavedTheme();
-if (saved && !savedId) {
-  theme = cloneTheme(saved);
-}
-
-const nameEl = document.getElementById('theme-name');
-nameEl.value = startPreset.name;
-nameEl.readOnly = isBuiltinId(activeId);
-
-highlightSidebar();
+const startPreset = findById(loadActiveId()) ?? BUILTIN[0];
+theme = cloneTheme(startPreset);
 view = new KeyboardView(document.getElementById('mini-kbd'), 30, onKeyboardChange);
-syncControls();
-updatePreview();
+showPreset(startPreset);
 bridge = new BridgeClient(view, {
   status: setStatus,
+  theme: onBridgeTheme,
   error: text => { document.getElementById('pv-error').textContent = text && `⚠ ${text}`; },
 });
 </script>
