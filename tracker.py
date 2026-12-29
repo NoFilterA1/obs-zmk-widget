@@ -74,8 +74,8 @@ class KeyTracker:
                 state = activate(active | {target})
                 if state not in seen:
                     seen.add(state)
-                    queue.append((state, path + [pos]))
-        self._reachable = [self.base] + sorted(set(stacks) - {self.base})
+                    queue.append((state, [*path, pos]))
+        self._reachable = [self.base, *sorted(set(stacks) - {self.base})]
         for layer in range(len(self.layout['layers'])):
             if layer not in stacks:
                 stacks[layer] = sorted({layer, self.base, 0}, key=lambda n: (n != layer, -n))

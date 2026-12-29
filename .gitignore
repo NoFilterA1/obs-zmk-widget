@@ -2,6 +2,6 @@ venv/
 config.toml
 __pycache__/
 *.pyc
-*.pyo
+.ruff_cache/
 .env
 .DS_Store

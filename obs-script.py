@@ -8,6 +8,7 @@ The keyboard and the layout are chosen in config.toml.
 """
 
 import subprocess
+
 import obspython as obs  # provided by OBS at runtime
 
 SERVICE = "zmk-bridge.service"
