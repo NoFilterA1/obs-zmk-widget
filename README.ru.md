@@ -1,6 +1,9 @@
 # ZMK Keyboard Widget для OBS
 
-[English](README.md) · [Русский](README.ru.md)
+<div align="center">
+  <a href="README.md">🇬🇧 English</a>&nbsp;&nbsp;&nbsp;
+  <a href="README.ru.md">🇷🇺 Русский</a>
+</div>
 
 ![Нажатия на Corne и переключение слоёв](docs/banner.svg)
 
