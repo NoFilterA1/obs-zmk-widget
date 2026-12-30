@@ -1,5 +1,7 @@
 # ZMK Keyboard Widget for OBS
 
+[English](README.md) · [Русский](README.ru.md)
+
 ![Text is typed on a Corne, the legends change with the active layer](docs/banner.svg)
 
 Shows your [ZMK](https://zmk.dev) keyboard on stream: keys light up as you press them, and the legends follow the active layer. The picture is drawn from your own `.keymap`, so there is nothing to redraw by hand.
@@ -15,6 +17,14 @@ Shows your [ZMK](https://zmk.dev) keyboard on stream: keys light up as you press
 - Linux with Python 3.11 or newer. Windows and macOS are not supported.
 - OBS Studio with the Browser source
 - A ZMK keyboard, over USB or Bluetooth, and its `.keymap` file
+
+The bridge is distribution-independent at the application level. The installer works automatically on
+Arch, Debian/Ubuntu, Fedora and openSUSE, and falls back to a manual dependency hint on other Linux
+distributions. It uses standard Linux interfaces only: `udev`, `systemd --user` when available, and
+`/dev/input`. Without a user systemd session, run the bridge manually.
+## Documentation
+- [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+Русская версия этого README: [README.ru.md](README.ru.md).
 
 The installer compiles one Python package, so it needs a compiler and headers:
 

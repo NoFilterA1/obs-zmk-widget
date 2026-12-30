@@ -17,7 +17,7 @@ from tracker import KeyTracker
 UNIT = 54
 WIDTH, HEIGHT = 1000, 470
 TOP = 150
-COLORS = ('#9933ff', '#22dd66', '#3366ff')
+COLORS = ('#c9ef5b', '#58c4a3', '#75a7d8')
 # (typed character, HID report)
 TYPED = [('z', ['KEY_Z']), ('m', ['KEY_M']), ('k', ['KEY_K']), (' ', ['KEY_SPACE']),
          ('2', ['KEY_2']), ('0', ['KEY_0']), ('2', ['KEY_2']), ('6', ['KEY_6']),
@@ -103,17 +103,17 @@ def draw() -> str:
         w, h = key['w'] * UNIT - 4, key['h'] * UNIT - 4
         box = f'x="{x + 2:.1f}" y="{y + 2:.1f}" width="{w:.1f}" height="{h:.1f}" rx="7"'
         middle = x + 2 + w / 2, y + 2 + h / 2
-        parts = [f'<rect {box} fill="#120c22" stroke="#4b376e" stroke-opacity=".6"/>']
+        parts = [f'<rect {box} fill="#151918" stroke="#3d4a43" stroke-opacity=".6"/>']
         for number in range(len(layout['layers'])):
             source = next((n for n in tracker.stacks[number] if layout['layers'][n]['keys'][pos]['k'] != 'trans'), 0)
-            text = legend(layout['layers'][source]['keys'][pos], *middle, '#aa91d2', 0.75 if source == number else 0.4)
+            text = legend(layout['layers'][source]['keys'][pos], *middle, '#aab8ae', 0.75 if source == number else 0.4)
             # intervals of the layer in which the key is lit, a held layer key is lit all the time
             lit = [(a, b) for a, b, n in presses.get(pos, []) if n == number]
             if pos in tracker.holds[number]:
                 lit = layers[number]
             if lit:
                 text += (f'<g class="{line.shown(lit)}"><rect {box} fill="none" stroke="{COLORS[number]}" '
-                         f'stroke-width="9" opacity=".25"/><rect {box} fill="#120c22"/>'
+                         f'stroke-width="9" opacity=".25"/><rect {box} fill="#151918"/>'
                          f'<rect {box} fill="{COLORS[number]}" fill-opacity=".35" stroke="{COLORS[number]}" '
                          f'stroke-width="1.5"/>'
                          f'{legend(layout["layers"][source]["keys"][pos], *middle, "#fff")}</g>')
@@ -125,7 +125,7 @@ def draw() -> str:
     x = WIDTH / 2 - len(TYPED) * 6.5
     for (char, _), start in zip(TYPED, times, strict=True):
         body.append(f'<text class="{line.shown([(start, length - 0.3)])}" x="{x:.1f}" y="440" font-size="22" '
-                    f'fill="#e8e4f4">{escape(char)}</text>')
+                    f'fill="#e8eee9">{escape(char)}</text>')
         x += 14
 
     style = (f"text{{font-family:'JetBrains Mono','Fira Code',ui-monospace,Menlo,Consolas,monospace;font-weight:600;"
@@ -136,9 +136,10 @@ def draw() -> str:
     title = 'ZMK Keyboard Widget for OBS'
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-label="{title}">'
             f'<title>{title}</title><style>{style}</style>'
-            f'<rect width="{WIDTH}" height="{HEIGHT}" rx="14" fill="#0d0b14"/>'
-            f'<text x="{WIDTH / 2}" y="54" font-size="28" fill="#f2eefc">{title}</text>'
-            f'<text x="{WIDTH / 2}" y="82" font-size="14" fill="#8f84ab">drawn from your own .keymap, live</text>'
+            f'<rect width="{WIDTH}" height="{HEIGHT}" rx="14" fill="#0e1110"/>'
+            f'<text x="{WIDTH / 2}" y="54" font-size="28" fill="#e8eee9">{title}</text>'
+            f'<text x="{WIDTH / 2}" y="82" font-size="14" fill="#819087">'
+            'drawn from your own .keymap · live layer state</text>'
             f'{"".join(body)}</svg>\n')
 
 
