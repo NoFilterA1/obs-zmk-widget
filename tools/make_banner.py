@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws docs/banner.svg: the widget with the sample Corne while a text is typed through three layers.
+"""Draws assets/banner.svg: the widget with the sample Corne while a text is typed through three layers.
 
 Legends, positions and layers come from the same code the bridge uses.
 """
@@ -9,10 +9,10 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'src'))
 
-import keymap
-from tracker import KeyTracker
+from obs_zmk_widget import keymap
+from obs_zmk_widget.tracker import KeyTracker
 
 UNIT = 54
 WIDTH, HEIGHT = 1000, 470
@@ -141,4 +141,4 @@ def draw() -> str:
 
 
 if __name__ == '__main__':
-    (ROOT / 'docs/banner.svg').write_text(draw(), encoding='utf-8')
+    (ROOT / 'assets/banner.svg').write_text(draw(), encoding='utf-8')

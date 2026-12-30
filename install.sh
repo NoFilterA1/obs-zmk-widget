@@ -67,7 +67,7 @@ if keymap:
 (repo / 'config.toml').write_text(text, encoding='utf-8')
 PY
 fi
-if ! "$VENV_PYTHON" "$REPO/key-bridge.py" --check 2>&1 | sed 's/^/    /'; then
+if ! PYTHONPATH="$REPO/src" "$VENV_PYTHON" -m obs_zmk_widget.bridge --check 2>&1 | sed 's/^/    /'; then
   note "Correct config.toml, the bridge picks up the change by itself."
 fi
 
@@ -75,11 +75,11 @@ fi
 step "Access to the keyboard"
 if [[ " $(id -nG) " == *" input "* ]]; then
   note "you are in the 'input' group already"
-elif [ -r "$RULE" ] && [ "$(<"$REPO/udev/70-zmk-widget.rules")" = "$(<"$RULE")" ]; then
+elif [ -r "$RULE" ] && [ "$(<"$REPO/packaging/udev/70-zmk-widget.rules")" = "$(<"$RULE")" ]; then
   note "$RULE is installed already"
 else
   note "A udev rule lets the logged-in user read ZMK keyboards, and no other input devices."
-  if sudo install -Dm644 "$REPO/udev/70-zmk-widget.rules" "$RULE" \
+  if sudo install -Dm644 "$REPO/packaging/udev/70-zmk-widget.rules" "$RULE" \
       && sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=input --action=change; then
     note "installed $RULE"
   else
@@ -98,7 +98,7 @@ if systemctl --user show-environment >/dev/null 2>&1; then
   [ -e "$UNIT" ] && installed=1 || installed=0
   mkdir -p "$UNIT_DIR"
   path="${REPO//%/%%}"  # "%" has a meaning in unit files
-  unit="$(<"$REPO/systemd/zmk-bridge.service")"
+  unit="$(<"$REPO/packaging/systemd/zmk-bridge.service")"
   printf '%s\n' "${unit//INSTALL_DIR/"$path"}" > "$UNIT"
   systemctl --user daemon-reload
   if [ "$installed" = 1 ]; then
@@ -107,14 +107,14 @@ if systemctl --user show-environment >/dev/null 2>&1; then
   else
     systemctl --user enable --now zmk-bridge.service
     note "running, and starts at login"
-    note "to run it only together with OBS: systemctl --user disable zmk-bridge, then add obs-script.py to OBS"
+    note "to run it only together with OBS: systemctl --user disable zmk-bridge, then add integrations/obs-script.py to OBS"
   fi
 else
   note "there is no systemd user session, start the bridge yourself:"
-  note "\"$VENV_PYTHON\" \"$REPO/key-bridge.py\""
+  note "PYTHONPATH=\"$REPO/src\" \"$VENV_PYTHON\" -m obs_zmk_widget.bridge"
 fi
 
 step "Done"
-note "OBS: Sources → + → Browser → Local file → $REPO/obs-widget.html"
+note "OBS: Sources → + → Browser → Local file → $REPO/web/obs-widget.html"
 note "     Width 680, Height 260"
 note "Theme editor: http://127.0.0.1:8765/editor"

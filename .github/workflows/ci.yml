@@ -33,7 +33,7 @@ jobs:
       - run: pip install ruff==0.17.8
       - run: ruff check .
       - run: shellcheck install.sh uninstall.sh
-      - run: node --check keyboard.js
+      - run: node --check web/keyboard.js
 
   install:
     runs-on: ubuntu-latest
@@ -43,5 +43,5 @@ jobs:
           path: a directory with spaces
       - run: ./install.sh
         working-directory: a directory with spaces
-      - run: venv/bin/python key-bridge.py --check
+      - run: PYTHONPATH=src venv/bin/python -m obs_zmk_widget.bridge --check
         working-directory: a directory with spaces

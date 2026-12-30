@@ -24,7 +24,8 @@ If the source has no frame in the preview either, check that it and its group ar
 
 ## The dot in the widget is red
 
-If you opened `obs-widget.html` in a browser, open <http://127.0.0.1:8765/> instead: the file works only in OBS. Otherwise the bridge is not running.
+Если открыть `web/obs-widget.html` напрямую в браузере, откройте <http://127.0.0.1:8765/>:
+файл работает только в OBS. Иначе bridge не запущен.
 
 ```bash
 systemctl --user status zmk-bridge

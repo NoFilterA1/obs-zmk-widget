@@ -7,7 +7,7 @@ about: Something does not work or is drawn wrong
 
 **Keyboard, connection (USB or Bluetooth), Linux distribution, desktop**
 
-**Output of `venv/bin/python key-bridge.py --check`**
+**Output of `PYTHONPATH=src venv/bin/python -m obs_zmk_widget.bridge --check`**
 
 ```
 ```

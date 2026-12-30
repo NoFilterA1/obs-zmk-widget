@@ -2,19 +2,19 @@
 
 ```mermaid
 flowchart LR
-  kbd[ZMK keyboard] -- evdev --> bridge[key-bridge.py]
+  kbd[ZMK keyboard] -- evdev --> bridge[bridge.py]
   files[config.toml, .keymap, geometry] --> bridge
-  bridge -- WebSocket --> widget[obs-widget.html in OBS]
+  bridge -- WebSocket --> widget[web/obs-widget.html in OBS]
   bridge <-- WebSocket --> editor[theme editor in a browser]
 ```
 
 | File | Role |
 |---|---|
-| `key-bridge.py` | reads input devices, serves the pages and the WebSocket, watches the files |
-| `keymap.py` | parses the keymap and the geometry into what the widget draws |
-| `tracker.py` | finds the key and the layer behind a key code |
-| `keyboard.js`, `keyboard.css` | draw the keyboard, shared by both pages |
-| `obs-widget.html`, `theme-editor.html` | the pages |
+| `src/obs_zmk_widget/bridge.py` | reads input devices, serves the pages and the WebSocket, watches the files |
+| `src/obs_zmk_widget/keymap.py` | parses the keymap and the geometry into what the widget draws |
+| `src/obs_zmk_widget/tracker.py` | finds the key and the layer behind a key code |
+| `web/keyboard.js`, `web/keyboard.css` | draw the keyboard, shared by both pages |
+| `web/obs-widget.html`, `web/theme-editor.html` | the pages |
 
 The pages know nothing about keys or layers, everything comes from the bridge.
 

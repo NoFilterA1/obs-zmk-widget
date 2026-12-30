@@ -8,7 +8,7 @@
 - 72 key geometries from ZMK, chosen by the name of the keymap.
 - All key codes of ZMK that Linux passes on, and the `ZMK_MACRO` helpers.
 - The bridge serves the theme editor at <http://127.0.0.1:8765/editor>, so it works in Firefox too.
-- `key-bridge.py --check` checks the configuration.
+- `-m obs_zmk_widget.bridge --check` checks the configuration.
 - `uninstall.sh`.
 - OS layout detection for niri.
 
@@ -28,5 +28,5 @@
 
 ### Removed
 
-- `launch-obs.sh`. `obs-script.py` starts the bridge together with OBS.
+- `launch-obs.sh`. `integrations/obs-script.py` starts the bridge together with OBS.
 - `zmk-bridge-any.service`. Set `device = "any"` instead.

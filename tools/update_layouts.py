@@ -9,9 +9,9 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
-import keymap
+from obs_zmk_widget import keymap
 
 INCLUDE = re.compile(r'#include <layouts/(.+)\.dtsi>')
 

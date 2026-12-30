@@ -1,5 +1,4 @@
 import asyncio
-import importlib.util
 import json
 import shutil
 import sys
@@ -18,9 +17,8 @@ from websockets.exceptions import InvalidStatus
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-spec = importlib.util.spec_from_file_location('key_bridge', ROOT / 'key-bridge.py')
-key_bridge = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(key_bridge)
+sys.path.insert(0, str(ROOT / 'src'))
+from obs_zmk_widget import bridge as key_bridge
 
 
 class FakeDevice:

@@ -4,11 +4,11 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'src'))
 
-import keymap
-from keymap import LayoutError
-from tracker import KeyTracker
+from obs_zmk_widget import keymap
+from obs_zmk_widget.keymap import LayoutError
+from obs_zmk_widget.tracker import KeyTracker
 
 GEOMETRY = ROOT / 'layouts/corne-6col.dtsi'
 CUSTOM = ROOT / 'tests/fixtures/custom/corne.keymap'

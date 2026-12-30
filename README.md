@@ -1,11 +1,11 @@
 # ZMK Keyboard Widget for OBS
 
 <div align="center">
-  <a href="README.md"><img src="docs/flags/gb.svg" width="18" height="12" alt=""> English</a>&nbsp;&nbsp;&nbsp;
-  <a href="README.ru.md"><img src="docs/flags/ru.svg" width="18" height="12" alt=""> Русский</a>
+  <a href="README.md"><img src="assets/flags/gb.svg" width="18" height="12" alt=""> English</a>&nbsp;&nbsp;&nbsp;
+  <a href="README.ru.md"><img src="assets/flags/ru.svg" width="18" height="12" alt=""> Русский</a>
 </div>
 
-![Text is typed on a Corne, the legends change with the active layer](docs/banner.svg)
+![Text is typed on a Corne, the legends change with the active layer](assets/banner.svg)
 
 Shows your [ZMK](https://zmk.dev) keyboard on stream: keys light up as you press them, and the legends follow the active layer. The picture is drawn from your own `.keymap`, so there is nothing to redraw by hand.
 
@@ -49,9 +49,9 @@ cd obs-zmk-widget
 
 The script creates a Python environment in this directory, starts a user service and asks for `sudo` once, to let you read ZMK keyboards ([what exactly it changes](docs/how-it-works.md#what-the-installer-changes)).
 
-**2.** In OBS add **Sources → + → Browser**, tick **Local file**, select `obs-widget.html` from this directory, and set the width to **680** and the height to **260**. The background is transparent:
+**2.** In OBS add **Sources → + → Browser**, tick **Local file**, select `web/obs-widget.html` from this directory, and set the width to **680** and the height to **260**. The background is transparent:
 
-![The widget with the Raise layer active](docs/widget.png)
+![The widget with the Raise layer active](assets/widget.png)
 
 **3.** Press a key. If nothing lights up, see [Troubleshooting](docs/troubleshooting.md).
 
@@ -61,7 +61,7 @@ If the widget says that no geometry is known for your keymap, set `geometry` in 
 
 Open <http://127.0.0.1:8765/editor> in a browser. The widget changes while you edit, and keeps the last theme.
 
-![Theme editor](docs/theme-editor.png)
+![Theme editor](assets/theme-editor.png)
 
 ## What is detected and what is guessed
 

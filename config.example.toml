@@ -1,7 +1,7 @@
 # Settings of the keyboard widget. install.sh copies this file to config.toml.
 # The bridge notices changes in this file and in the layout files, no restart is needed.
 # Relative paths start from the directory of this file, "~" is allowed.
-# Check the result with: venv/bin/python key-bridge.py --check
+# Check the result with: PYTHONPATH=src venv/bin/python -m obs_zmk_widget.bridge --check
 
 # ZMK keymap: layers and legends. Point it at your zmk-config to keep a single copy.
 # Files it includes are looked up next to it, in dts/ and in include/.

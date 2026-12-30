@@ -5,7 +5,7 @@ Everything is set in `config.toml`. The bridge picks up changes in it, in the ke
 To check the files without the widget:
 
 ```bash
-venv/bin/python key-bridge.py --check
+PYTHONPATH=src venv/bin/python -m obs_zmk_widget.bridge --check
 ```
 
 ## Keymap
@@ -85,11 +85,11 @@ The installer starts the bridge at login. To run it only while OBS is open:
 systemctl --user disable --now zmk-bridge
 ```
 
-Then add `obs-script.py` in OBS under **Tools → Scripts → +**. It starts the service with OBS and stops it on exit. This does not work in the Flatpak version of OBS, which cannot control services.
+Then add `integrations/obs-script.py` in OBS under **Tools → Scripts → +**. It starts the service with OBS and stops it on exit. This does not work in the Flatpak version of OBS, which cannot control services.
 
 ## Without systemd
 
 ```bash
-venv/bin/python key-bridge.py
-venv/bin/python key-bridge.py --config other.toml
+PYTHONPATH=src venv/bin/python -m obs_zmk_widget.bridge
+PYTHONPATH=src venv/bin/python -m obs_zmk_widget.bridge --config other.toml
 ```

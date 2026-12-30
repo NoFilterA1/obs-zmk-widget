@@ -1,11 +1,11 @@
 # ZMK Keyboard Widget для OBS
 
 <div align="center">
-  <a href="README.md"><img src="docs/flags/gb.svg" width="18" height="12" alt=""> English</a>&nbsp;&nbsp;&nbsp;
-  <a href="README.ru.md"><img src="docs/flags/ru.svg" width="18" height="12" alt=""> Русский</a>
+  <a href="README.md"><img src="assets/flags/gb.svg" width="18" height="12" alt=""> English</a>&nbsp;&nbsp;&nbsp;
+  <a href="README.ru.md"><img src="assets/flags/ru.svg" width="18" height="12" alt=""> Русский</a>
 </div>
 
-![Нажатия на Corne и переключение слоёв](docs/banner.svg)
+![Нажатия на Corne и переключение слоёв](assets/banner.svg)
 
 Показывает ZMK-клавиатуру на стриме: клавиши загораются при нажатии, а легенды меняются вместе с активным слоем. Разметка строится из вашего `.keymap`, поэтому клавиатуру не нужно рисовать вручную.
 
@@ -61,7 +61,7 @@ cd obs-zmk-widget
 Если systemd user session недоступна, bridge можно запустить вручную:
 
 ```bash
-venv/bin/python key-bridge.py
+PYTHONPATH=src venv/bin/python -m obs_zmk_widget.bridge
 ```
 
 ## Добавление в OBS
@@ -69,11 +69,11 @@ venv/bin/python key-bridge.py
 В OBS откройте **Sources → + → Browser**:
 
 1. включите **Local file**;
-2. выберите `obs-widget.html` в каталоге проекта;
+2. выберите `web/obs-widget.html` в каталоге проекта;
 3. установите ширину `680` и высоту `260`;
 4. оставьте фон прозрачным.
 
-![Виджет клавиатуры](docs/widget.png)
+![Виджет клавиатуры](assets/widget.png)
 
 Если OBS не показывает локальные Browser sources, проверьте [Troubleshooting](docs/troubleshooting.md).
 
@@ -84,15 +84,15 @@ venv/bin/python key-bridge.py
 <http://127.0.0.1:8765/editor>
 
 Изменения применяются к виджету сразу. В редакторе можно менять цвета слоёв, idle-состояние,
-анимацию и trail. Для OBS обычно достаточно локального файла `obs-widget.html`; URL bridge нужен
+анимацию и trail. Для OBS обычно достаточно локального файла `web/obs-widget.html`; URL bridge нужен
 редактору и диагностике.
 
-![Редактор тем](docs/theme-editor.png)
+![Редактор тем](assets/theme-editor.png)
 
 ## Проверка конфигурации
 
 ```bash
-venv/bin/python key-bridge.py --check
+PYTHONPATH=src venv/bin/python -m obs_zmk_widget.bridge --check
 ```
 
 Основные параметры находятся в `config.toml`:
@@ -127,7 +127,7 @@ base_layer = 0
 systemctl --user disable --now zmk-bridge
 ```
 
-Затем добавьте `obs-script.py` в OBS через **Tools → Scripts → +**. Flatpak-версия OBS не может
+Затем добавьте `integrations/obs-script.py` в OBS через **Tools → Scripts → +**. Flatpak-версия OBS не может
 управлять пользовательскими systemd-сервисами.
 
 ## Обновление и удаление
