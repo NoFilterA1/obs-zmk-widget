@@ -1,3 +1,0 @@
-# Lets the user logged in at this computer read ZMK keyboards (USB and Bluetooth), and no other input devices.
-# 1d50:615e is the default ID of ZMK. A keyboard with its own ID needs one more line like this one.
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/vendor}=="1d50", ATTRS{id/product}=="615e", TAG+="uaccess"
