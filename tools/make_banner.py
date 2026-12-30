@@ -16,7 +16,7 @@ from tracker import KeyTracker
 
 UNIT = 54
 WIDTH, HEIGHT = 1000, 470
-TOP = 150
+TOP = 100
 COLORS = ('#c9ef5b', '#58c4a3', '#75a7d8')
 # (typed character, HID report)
 TYPED = [('z', ['KEY_Z']), ('m', ['KEY_M']), ('k', ['KEY_K']), (' ', ['KEY_SPACE']),
@@ -91,9 +91,9 @@ def draw() -> str:
     x = WIDTH / 2 - 150
     for number, layer in enumerate(layout['layers']):
         color = COLORS[number]
-        chip = (f'<rect x="{x}" y="108" width="92" height="22" rx="11" fill="none" stroke="{color}"/>'
-                f'<text x="{x + 46}" y="123" font-size="11" letter-spacing="1" fill="{color}">{layer["name"]}</text>')
-        glow = f'<rect x="{x - 3}" y="105" width="98" height="28" rx="14" fill="{color}" opacity=".25"/>'
+        chip = (f'<rect x="{x}" y="58" width="92" height="22" rx="11" fill="none" stroke="{color}"/>'
+                f'<text x="{x + 46}" y="73" font-size="11" letter-spacing="1" fill="{color}">{layer["name"]}</text>')
+        glow = f'<rect x="{x - 3}" y="55" width="98" height="28" rx="14" fill="{color}" opacity=".25"/>'
         body.append(f'<g opacity=".3">{chip}</g><g class="{line.shown(layers[number])}">{glow}{chip}</g>')
         x += 104
 
@@ -137,9 +137,6 @@ def draw() -> str:
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-label="{title}">'
             f'<title>{title}</title><style>{style}</style>'
             f'<rect width="{WIDTH}" height="{HEIGHT}" rx="14" fill="#0e1110"/>'
-            f'<text x="{WIDTH / 2}" y="54" font-size="28" fill="#e8eee9">{title}</text>'
-            f'<text x="{WIDTH / 2}" y="82" font-size="14" fill="#819087">'
-            'drawn from your own .keymap · live layer state</text>'
             f'{"".join(body)}</svg>\n')
 
 
