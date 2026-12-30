@@ -1,8 +1,8 @@
 # ZMK Keyboard Widget for OBS
 
 <div align="center">
-  <a href="README.md">🇬🇧 English</a>&nbsp;&nbsp;&nbsp;
-  <a href="README.ru.md">🇷🇺 Русский</a>
+  <a href="README.md"><img src="docs/flags/gb.svg" width="18" height="12" alt=""> English</a>&nbsp;&nbsp;&nbsp;
+  <a href="README.ru.md"><img src="docs/flags/ru.svg" width="18" height="12" alt=""> Русский</a>
 </div>
 
 ![Text is typed on a Corne, the legends change with the active layer](docs/banner.svg)
